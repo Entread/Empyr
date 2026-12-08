@@ -43,7 +43,7 @@ button,input{font:inherit;color:inherit}
 .btns button:active,.btns button.on{transform:translateY(2px);box-shadow:0 1px 0 #aaa597}
 .hint{margin:0;color:var(--mute);font-size:13px;text-align:center}
 </style>
-<header class="top"><h1>Empyr simulator</h1><p>Simulator <span id="ver">0.7.0</span> · the board runs 0.6.0</p></header>
+<header class="top"><h1>Empyr simulator</h1><p>Simulator <span id="ver">0.8.0</span> · the board runs 0.6.0</p></header>
 <main class="wrap">
 <section>
 <div class="dev">
@@ -60,7 +60,7 @@ button,input{font:inherit;color:inherit}
 <input type="range" id="ppi" min="80" max="220" step="0.5" aria-label="Screen pixels per inch">
 <p id="ppiText"></p>
 </div>
-<p class="hint" style="margin-top:12px">Real size shows the screen at 27.7 mm across, like the 1.54-inch board. Tap a plot to select it, tap again to build. Tap the arrows at the top right to change speed. Buttons: L and R move, M builds or shows info. Swipe down from the top edge for the chronicle. In the crawl: tap pauses, drag or L/R scrolls, M goes back to the game. On a keyboard use the arrow keys and Enter.</p>
+<p class="hint" style="margin-top:12px">Real size shows the screen at 27.7 mm across, like the 1.54-inch board. Tap a plot to select it, tap again to build. Tap the town center to advance to the next age. Tap the arrows at the top right to change speed. Buttons: L and R move, M builds or shows info. Swipe down from the top edge for the chronicle. In the crawl: tap pauses, drag or L/R scrolls, M goes back to the game. On a keyboard use the arrow keys and Enter.</p>
 </section>
 <style>
 .side{display:flex;flex-direction:column;gap:16px}
@@ -146,6 +146,15 @@ lumber:["............","..##........",".####.......",".###........","..#.#......
 library:["............","......#.....","....#####...","..#########.","............","..#.#.#.#.#.","..#.#.#.#.#.","..#.#.#.#.#.","..#.#.#.#.#.","............",".###########","............"],
 scaffold:["............","............","..#...#...#.","..#...#...#.","..#########.","..#...#...#.","..#...#...#.","..#########.","..#...#...#.","..#...#...#.","............","............"],
 bracket:["###......###","#..........#","#..........#","............","............","............","............","............","............","#..........#","#..........#","###......###"],
+town1:["......##....","......#.....","..########..",".#........#.","############",".#.##..##.#.",".#........#.",".#.##..##.#.",".#...##...#.",".#...##...#.","############","............"],
+town2:[".....#......","....###.....","...#####....","..#######...",".#########..","############",".#..#..#..#.",".#.##..##.#.",".#..#..#..#.",".#..#..#..#.","############","............"],
+town3:["#.#......#.#","###......###","#.##.##.##.#","#.########.#","#.#......#.#","#.#.#..#.#.#","#.#......#.#","#.#..##..#.#","#.#.####.#.#","#.#.#..#.#.#","############","............"],
+house1:["............","............","..########..","..#......#..","..########..","..#.#..#.#..","..########..","..#......#..","..#.##...#..","..#.##...#..","..########..","............"],
+house2:["............",".....##.....","....#..#....","...#....#...","..########..","..#.#..#.#..","..##....##..","..#.#..#.#..","..########..","..#..##..#..","..#..##..#..","..########.."],
+house3:["........#...","....##..#...","...#..#.#...","..#....##...",".##########.","..#.#..#.#..","..#......#..","..#.#..#.#..","..#......#..","..#.#.##.#..","..#...##.#..","..########.."],
+mine:["............","............","....####....","...#....#...","..#.####.#..",".#.#....#.#.","#..#....#..#","...#....#...","#..#....#..#","..##....##..","#..........#","############"],
+workshop:["............","..#.........",".###........","..#.#.......","....#.......",".....#......","..########..","...######...","....####....","....####....","..########..","............"],
+university:[".....##.....","....####....","...######...","..########..",".##########.","..#.#..#.#..","..#.#..#.#..","..#.#..#.#..","..#.#..#.#..",".##########.","############","............"],
 idle:["............","........###.",".........#..","........###.","............","............","............","............","............","............","............","............"]};
 const I = {food:["..#..",".###.","..#..",".###.","..#.."],mat:["#####","#.#.#","#####",".#.#.","#####"],know:["##.##","#.#.#","#.#.#","#.#.#","##.##"],ppl:["..#..",".###.","..#..",".#.#.",".#.#."]};
 const DIG = ["### #.# #.# #.# ###",".#. ##. .#. .#. ###","### ..# ### #.. ###","### ..# .## ..# ###","#.# #.# ### ..# ..#","### #.. ### ..# ###","### #.. ### #.# ###","### ..# ..# .#. .#.","### #.# ### #.# ###","### #.# ### ..# ###"].map(s=>s.split(' '));
@@ -155,24 +164,31 @@ const F = {A:".###. #...# #...# ##### #...# #...# #...#",B:"####. #...# #...# ##
 "!":"..#.. ..#.. ..#.. ..#.. ..#.. ..... ..#..","-":"..... ..... ..... ##### ..... ..... .....","+":"..... ..#.. ..#.. ##### ..#.. ..#.. .....","%":"##... ##..# ...#. ..#.. .#... #..## ...##","/":"..... ....# ...#. ..#.. .#... #.... .....",":":"..... .##.. .##.. ..... .##.. .##.. .....","'":".##.. ..#.. .#... ..... ..... ..... .....",".":"..... ..... ..... ..... ..... .##.. .##.."};
 
 // ---------- Rules ----------
-const DEF = {gameLength:1440,idleSec:60,watchSec:6,engagedSec:0.5,slowAfter:2,idleAfter:10,startFood:20,startMat:15,startPeople:3,costHouse:15,costFarm:10,costLumber:8,costLibrary:25,timeHouse:12,timeFarm:8,timeLumber:8,timeLibrary:16,farm:0.5,riverFarm:0.8,camp:0.2,library:0.2,townFood:0.1,townMat:0.05,townKnow:0.05,eat:0.1,foodToGrow:20,personCost:10,ticksToGrow:15,ticksToStarve:20,baseHousing:5,perHouse:4};
-const FW = {gameLength:"GAME_LENGTH (ticks)",idleSec:"IDLE seconds per tick",watchSec:"WATCHING seconds per tick",engagedSec:"ENGAGED seconds per tick",slowAfter:"minutes before Engaged slows to Watching",idleAfter:"further minutes before Idle and dim",startFood:"start food",startMat:"start materials",startPeople:"start people",costHouse:"BUILD_COST house",costFarm:"BUILD_COST farm",costLumber:"BUILD_COST lumber camp",costLibrary:"BUILD_COST library",timeHouse:"BUILD_TICKS house",timeFarm:"BUILD_TICKS farm",timeLumber:"BUILD_TICKS lumber camp",timeLibrary:"BUILD_TICKS library",farm:"FOOD_PER_FARM",riverFarm:"FOOD_PER_RIVER_FARM",camp:"MATERIALS_PER_CAMP",library:"KNOWLEDGE_PER_LIBRARY",townFood:"TOWN_FOOD",townMat:"TOWN_MATERIALS",townKnow:"TOWN_KNOWLEDGE",eat:"FOOD_EATEN_PER_PERSON",foodToGrow:"FOOD_TO_GROW",personCost:"FOOD_COST_OF_PERSON",ticksToGrow:"TICKS_TO_GROW",ticksToStarve:"TICKS_TO_STARVE",baseHousing:"BASE_HOUSING",perHouse:"HOUSING_PER_HOUSE"};
+const DEF = {age1:50,age2:120,age3:220,ageTime:20,ageBonus:25,roomPerAge:1,costMine:15,costWorkshop:30,costUniversity:45,timeMine:10,timeWorkshop:14,timeUniversity:20,mine:0.3,university:0.5,workshopBoost:50,gameLength:1440,idleSec:60,watchSec:6,engagedSec:0.5,slowAfter:2,idleAfter:10,startFood:20,startMat:15,startPeople:3,costHouse:15,costFarm:10,costLumber:8,costLibrary:25,timeHouse:12,timeFarm:8,timeLumber:8,timeLibrary:16,farm:0.5,riverFarm:0.8,camp:0.2,library:0.2,townFood:0.1,townMat:0.05,townKnow:0.05,eat:0.1,foodToGrow:20,personCost:10,ticksToGrow:15,ticksToStarve:20,baseHousing:5,perHouse:4};
+const FW = {age1:"knowledge for Bronze age",age2:"knowledge for Iron age",age3:"knowledge for Medieval age",ageTime:"ticks to change age",ageBonus:"% more output per age",roomPerAge:"extra room per house per age",costMine:"BUILD_COST mine",costWorkshop:"BUILD_COST workshop",costUniversity:"BUILD_COST university",timeMine:"BUILD_TICKS mine",timeWorkshop:"BUILD_TICKS workshop",timeUniversity:"BUILD_TICKS university",mine:"MATERIALS_PER_MINE",university:"KNOWLEDGE_PER_UNIVERSITY",workshopBoost:"% faster building per workshop",gameLength:"GAME_LENGTH (ticks)",idleSec:"IDLE seconds per tick",watchSec:"WATCHING seconds per tick",engagedSec:"ENGAGED seconds per tick",slowAfter:"minutes before Engaged slows to Watching",idleAfter:"further minutes before Idle and dim",startFood:"start food",startMat:"start materials",startPeople:"start people",costHouse:"BUILD_COST house",costFarm:"BUILD_COST farm",costLumber:"BUILD_COST lumber camp",costLibrary:"BUILD_COST library",timeHouse:"BUILD_TICKS house",timeFarm:"BUILD_TICKS farm",timeLumber:"BUILD_TICKS lumber camp",timeLibrary:"BUILD_TICKS library",farm:"FOOD_PER_FARM",riverFarm:"FOOD_PER_RIVER_FARM",camp:"MATERIALS_PER_CAMP",library:"KNOWLEDGE_PER_LIBRARY",townFood:"TOWN_FOOD",townMat:"TOWN_MATERIALS",townKnow:"TOWN_KNOWLEDGE",eat:"FOOD_EATEN_PER_PERSON",foodToGrow:"FOOD_TO_GROW",personCost:"FOOD_COST_OF_PERSON",ticksToGrow:"TICKS_TO_GROW",ticksToStarve:"TICKS_TO_STARVE",baseHousing:"BASE_HOUSING",perHouse:"HOUSING_PER_HOUSE"};
 const GROUPS = [["Pace",[["gameLength","Game length (ticks)"],["idleSec","Idle: seconds per tick"],["watchSec","Watching: seconds per tick"],["engagedSec","Engaged: seconds per tick"],["slowAfter","Slow to Watching after (min)"],["idleAfter","Then Idle after (min)"]]],
+["Ages",[["age1","Bronze: knowledge"],["age2","Iron: knowledge"],["age3","Medieval: knowledge"],["ageTime","Ticks to change age"],["ageBonus","% more output per age"],["roomPerAge","Extra room per house per age"],["workshopBoost","% faster building per workshop"]]],
 ["Start",[["startFood","Food"],["startMat","Materials"],["startPeople","People"]]],
-["Cost in materials",[["costFarm","Farm"],["costLumber","Lumber camp"],["costHouse","House"],["costLibrary","Library"]]],
-["Build time in ticks",[["timeFarm","Farm"],["timeLumber","Lumber camp"],["timeHouse","House"],["timeLibrary","Library"]]],
-["Output per tick",[["farm","Farm food"],["riverFarm","River farm food"],["camp","Camp materials"],["library","Library knowledge"],["townFood","Town food"],["townMat","Town materials"],["townKnow","Town knowledge"]]],
+["Cost in materials",[["costFarm","Farm"],["costLumber","Lumber camp"],["costHouse","House"],["costLibrary","Library"],["costMine","Mine"],["costWorkshop","Workshop"],["costUniversity","University"]]],
+["Build time in ticks",[["timeFarm","Farm"],["timeLumber","Lumber camp"],["timeHouse","House"],["timeLibrary","Library"],["timeMine","Mine"],["timeWorkshop","Workshop"],["timeUniversity","University"]]],
+["Output per tick",[["farm","Farm food"],["riverFarm","River farm food"],["camp","Camp materials"],["library","Library knowledge"],["mine","Mine materials"],["university","University knowledge"],["townFood","Town food"],["townMat","Town materials"],["townKnow","Town knowledge"]]],
 ["People",[["eat","Food eaten each"],["foodToGrow","Food needed to grow"],["personCost","Food cost of a person"],["ticksToGrow","Ticks to grow"],["ticksToStarve","Ticks to starve"],["baseHousing","Base housing"],["perHouse","Housing per house"]]]];
 let T = Object.assign({}, DEF);
 try { const s = JSON.parse(localStorage.getItem('empyr-sim-tune-v1') || 'null'); if (s) for (const k in DEF) if (typeof s[k] === 'number') T[k] = s[k]; } catch (e) {}
 const h = v => Math.round(v * 100);
 
 const GRASS=0,RIVER=1,FOREST=2,HILLS=3,MOUNTAIN=4;
-const NONE=0,TOWN=1,HOUSE=2,FARM=3,LUMBER=4,LIBRARY=5;
+const NONE=0,TOWN=1,HOUSE=2,FARM=3,LUMBER=4,LIBRARY=5,MINE=6,WORKSHOP=7,UNIVERSITY=8;
+const AGE_NAMES = ["STONE","BRONZE","IRON","MEDIEVAL"];
+const AGE_UNLOCK = [0,0,0,0,0,0,1,2,3];  // the age each building needs
+const ageCost = a => [0,T.age1,T.age2,T.age3][a];
+const ageMult = () => 1 + G.age * T.ageBonus / 100;
 const TNAME = ["GRASSLAND","RIVER","FOREST","HILLS","MOUNTAIN"], TSPR = ["grass","river","forest","hills","mountain"];
-const BNAME = ["","TOWN CENTER","HOUSE","FARM","LUMBER CAMP","LIBRARY"], BSHORT = ["","TOWN","HOUSE","FARM","CAMP","LIBRARY"], BSPR = ["","town","house","farm","lumber","library"];
-const cost = k => [0,0,T.costHouse,T.costFarm,T.costLumber,T.costLibrary][k];
-const btime = k => Math.max(1, [0,0,T.timeHouse,T.timeFarm,T.timeLumber,T.timeLibrary][k]);
+const BNAME = ["","TOWN CENTER","HOUSE","FARM","LUMBER CAMP","LIBRARY","MINE","WORKSHOP","UNIVERSITY"], BSHORT = ["","TOWN","HOUSE","FARM","CAMP","LIBRARY","MINE","WORKSHOP","UNIVERSITY"], BSPR = ["","town","house","farm","lumber","library","mine","workshop","university"];
+const sprite = k => (k === TOWN || k === HOUSE) && G.age > 0 ? BSPR[k] + G.age : BSPR[k];
+const PRODUCER = k => k === FARM || k === LUMBER || k === LIBRARY || k === MINE || k === WORKSHOP || k === UNIVERSITY;
+const cost = k => [0,0,T.costHouse,T.costFarm,T.costLumber,T.costLibrary,T.costMine,T.costWorkshop,T.costUniversity][k];
+const btime = k => Math.max(1, [0,0,T.timeHouse,T.timeFarm,T.timeLumber,T.timeLibrary,T.timeMine,T.timeWorkshop,T.timeUniversity][k]);
 const N = 5, CELLS = 25, GX = 4, GY = 8, PITCH = 15, PX = 3, TOWNP = 12;
 const MAP = [[FOREST,FOREST,GRASS,HILLS,MOUNTAIN],[FOREST,GRASS,GRASS,GRASS,HILLS],[GRASS,GRASS,GRASS,GRASS,GRASS],[RIVER,GRASS,GRASS,GRASS,FOREST],[RIVER,RIVER,GRASS,FOREST,FOREST]];
 
@@ -191,8 +207,8 @@ let G, sel, menu = null, msg = null, rate = {f:0,m:0,k:0}, quiet = false;
 const say = (text, ms = 1500, color = INK) => { if (!quiet && !cr.open) msg = {text, until: performance.now() + ms, color}; };
 
 // ---------- Events (same as the firmware) ----------
-const EV = {NEWGAME:0, AWAY:1, BUILT:2, GREW:3, STARVED:4, FOOD_OUT:5, FULL:6, KNOWLEDGE:7, END:8};
-const mood = k => (k === EV.BUILT || k === EV.GREW || k === EV.KNOWLEDGE || k === EV.END) ? 1 : (k === EV.STARVED || k === EV.FOOD_OUT || k === EV.FULL) ? -1 : 0;
+const EV = {NEWGAME:0, AWAY:1, BUILT:2, GREW:3, STARVED:4, FOOD_OUT:5, FULL:6, KNOWLEDGE:7, END:8, AGE:9};
+const mood = k => (k === EV.BUILT || k === EV.GREW || k === EV.KNOWLEDGE || k === EV.END || k === EV.AGE) ? 1 : (k === EV.STARVED || k === EV.FOOD_OUT || k === EV.FULL) ? -1 : 0;
 const moodColor = m => m > 0 ? GOOD : m < 0 ? BAD : INK;
 function duration(m) {
   const d = Math.floor(m / 1440), h = Math.floor(m / 60) % 24, mi = m % 60, pl = (n, w) => n + ' ' + w + (n === 1 ? '' : 'S');
@@ -209,6 +225,7 @@ function eventText(e) {
     case EV.FULL: return "THE TOWN IS FULL AT " + e.b + " PEOPLE. IT NEEDS MORE HOUSES.";
     case EV.KNOWLEDGE: return "THE SCHOLARS REACHED " + e.b + " KNOWLEDGE.";
     case EV.END: return "THE DAY ENDED WITH A SCORE OF " + e.b + ".";
+    case EV.AGE: return "THE " + AGE_NAMES[e.b] + " AGE BEGAN.";
   }
   return "";
 }
@@ -221,6 +238,7 @@ function eventShort(e) {
     case EV.FULL: return "TOWN IS FULL";
     case EV.KNOWLEDGE: return "KNOWLEDGE " + e.b;
     case EV.END: return "GAME OVER";
+    case EV.AGE: return AGE_NAMES[e.b] + " AGE!";
   }
   return "";
 }
@@ -237,20 +255,22 @@ const eventList = () => { const out = [], from = Math.max(0, G.eventCount - MAX_
 // ---------- Game ----------
 function newGame() {
   const keep = G && G.speed != null ? G.speed : 2;
-  G = {speed: keep, over: false, plots: [], food: h(T.startFood), mat: h(T.startMat), know: 0, people: Math.round(T.startPeople), grow: 0, starve: 0, tick: 0, foodOut: false, fullWarned: false, knowM: 0, events: [], eventCount: 0};
+  G = {speed: keep, over: false, age: 0, advancing: null, plots: [], food: h(T.startFood), mat: h(T.startMat), know: 0, people: Math.round(T.startPeople), grow: 0, starve: 0, tick: 0, foodOut: false, fullWarned: false, knowM: 0, events: [], eventCount: 0};
   for (let i = 0; i < CELLS; i++) G.plots.push({t: MAP[(i / N) | 0][i % N], b: NONE, prog: 0, built: false, worked: false});
   G.plots[TOWNP].b = TOWN; G.plots[TOWNP].built = true;
   sel = TOWNP; menu = null; msg = null; rate = {f:0,m:0,k:0};
   addEvent(EV.NEWGAME);
   renderLog();
 }
-const housing = () => Math.round(T.baseHousing) + G.plots.filter(p => p.b === HOUSE && p.built).length * Math.round(T.perHouse);
+const roomPerHouse = () => Math.round(T.perHouse + G.age * T.roomPerAge);
+const housing = () => Math.round(T.baseHousing) + G.plots.filter(p => p.b === HOUSE && p.built).length * roomPerHouse();
 function assignWorkers() {
   let free = G.people;
   for (const p of G.plots) p.worked = false;
   for (let pass = 0; pass < 4; pass++) for (const p of G.plots) {
     if (free === 0) return 0;
-    const wants = pass === 0 ? p.built && p.b === FARM : pass === 1 ? p.b !== NONE && !p.built : pass === 2 ? p.built && p.b === LUMBER : p.built && p.b === LIBRARY;
+    // Who gets a worker first: farms, building sites, workshops, camps and mines, then libraries and universities.
+    const wants = pass === 0 ? p.built && p.b === FARM : pass === 1 ? p.b !== NONE && !p.built || p.built && p.b === WORKSHOP : pass === 2 ? p.built && (p.b === LUMBER || p.b === MINE) : p.built && (p.b === LIBRARY || p.b === UNIVERSITY);
     if (wants) { p.worked = true; free--; }
   }
   return free;
@@ -261,16 +281,27 @@ function gameTick() {
   G.tick++;
   assignWorkers();
   G.food += h(T.townFood); G.mat += h(T.townMat); G.know += h(T.townKnow);
+  const mult = ageMult(), speed = 1 + G.plots.filter(p => p.built && p.worked && p.b === WORKSHOP).length * T.workshopBoost / 100;
+  if (G.advancing) {
+    G.advancing.prog++;
+    if (G.advancing.prog >= T.ageTime) {
+      G.age = G.advancing.to; G.advancing = null;
+      addEvent(EV.AGE, 0, G.age);
+      if (!quiet) openAgeCrawl(G.age);
+    }
+  }
   for (const p of G.plots) {
     if (!p.worked) continue;
     if (!p.built) {
-      p.prog++;
+      p.prog += speed;
       if (p.prog >= btime(p.b)) { p.built = true; addEvent(EV.BUILT, p.b); }
       continue;
     }
-    if (p.b === FARM) G.food += p.t === RIVER ? h(T.riverFarm) : h(T.farm);
-    if (p.b === LUMBER) G.mat += h(T.camp);
-    if (p.b === LIBRARY) G.know += h(T.library);
+    if (p.b === FARM) G.food += Math.round((p.t === RIVER ? h(T.riverFarm) : h(T.farm)) * mult);
+    if (p.b === LUMBER) G.mat += Math.round(h(T.camp) * mult);
+    if (p.b === MINE) G.mat += Math.round(h(T.mine) * mult);
+    if (p.b === LIBRARY) G.know += Math.round(h(T.library) * mult);
+    if (p.b === UNIVERSITY) G.know += Math.round(h(T.university) * mult);
   }
   G.food -= G.people * h(T.eat);
   if (G.food <= 0) {
@@ -313,26 +344,41 @@ function endGame() {
   menu = null;
   saveGame();
 }
-const canBuild = (k, t) => k === FARM ? t === GRASS || t === RIVER : k === LUMBER ? t === FOREST : (k === HOUSE || k === LIBRARY) ? t === GRASS : false;
+const canBuild = (k, t) => G.age < AGE_UNLOCK[k] ? false : k === FARM ? t === GRASS || t === RIVER : k === LUMBER ? t === FOREST : k === MINE ? t === HILLS : (k === HOUSE || k === LIBRARY || k === WORKSHOP || k === UNIVERSITY) ? t === GRASS : false;
+// A menu is a title and a list of {label, cost, go}; the last is always CANCEL.
 function openMenuOrInfo() {
   const p = G.plots[sel];
   if (p.b !== NONE && !p.built) return say("BUILDING " + Math.floor(p.prog * 100 / btime(p.b)) + "%", 2000);
-  if (p.b === TOWN) return say("PEOPLE " + G.people + "/" + housing(), 2500);
-  if (p.b === HOUSE) return say("HOUSE: ROOM +" + Math.round(T.perHouse), 2000);
+  if (p.b === TOWN) {
+    if (G.advancing) return say(AGE_NAMES[G.advancing.to] + " AGE " + Math.floor(G.advancing.prog * 100 / T.ageTime) + "%", 2000);
+    if (G.age >= 3) return say("PEOPLE " + G.people + "/" + housing(), 2500);
+    const to = G.age + 1;
+    menu = {title: "ADVANCE KNOWLEDGE", i: 0, items: [{label: AGE_NAMES[to] + " AGE", cost: ageCost(to), go: () => startAge(to)}, {label: "CANCEL"}]};
+    return;
+  }
+  if (p.b === HOUSE) return say("HOUSE: ROOM +" + roomPerHouse(), 2000);
   if (p.b !== NONE) return say(BSHORT[p.b] + ": " + (p.worked ? "WORKING" : "NO WORKER"), 2000, p.worked ? INK : BAD);
-  const items = [FARM, LUMBER, HOUSE, LIBRARY].filter(k => canBuild(k, p.t));
-  if (!items.length) return say("CAN'T BUILD HERE", 1500, BAD);
-  items.push(-1);
-  menu = {items, i: 0};
+  const ks = [FARM, LUMBER, MINE, HOUSE, LIBRARY, WORKSHOP, UNIVERSITY].filter(k => canBuild(k, p.t));
+  if (!ks.length) return say(p.t === HILLS ? "MINES NEED BRONZE" : "CAN'T BUILD HERE", 1500, BAD);
+  menu = {title: "BUILD   MATERIALS", i: 0, items: [...ks.map(k => ({label: BNAME[k], cost: cost(k), go: () => build(k)})), {label: "CANCEL"}]};
 }
 function confirmMenu() {
-  const k = menu.items[menu.i];
+  const it = menu.items[menu.i];
   menu = null;
-  if (k < 0) return;
+  if (it.go) it.go();
+}
+function build(k) {
   if (G.mat < h(cost(k))) return say("NEED " + cost(k) + " MATERIALS", 2000, BAD);
   G.mat -= h(cost(k));
   const p = G.plots[sel]; p.b = k; p.built = false; p.prog = 0;
   say("BUILDING...");
+  saveGame();
+}
+function startAge(to) {
+  if (G.know < h(ageCost(to))) return say("NEED " + ageCost(to) + " KNOWLEDGE", 2000, BAD);
+  G.know -= h(ageCost(to));
+  G.advancing = {to, prog: 0};
+  say(AGE_NAMES[to] + " AGE...");
   saveGame();
 }
 
@@ -340,7 +386,7 @@ function confirmMenu() {
 const SAVE_KEY = 'empyr-sim-save-v2';
 function saveGame() { try { localStorage.setItem(SAVE_KEY, JSON.stringify({savedAt: Date.now(), G})); } catch (e) {} }
 function loadGame() {
-  try { const s = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null'); if (s && s.G && s.G.plots && s.G.plots.length === CELLS) { G = s.G; if (G.speed == null) G.speed = 2; if (G.over == null) G.over = false; sel = TOWNP; return s.savedAt; } } catch (e) {}
+  try { const s = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null'); if (s && s.G && s.G.plots && s.G.plots.length === CELLS) { G = s.G; if (G.age == null) { G.age = 0; G.advancing = null; } if (G.speed == null) G.speed = 2; if (G.over == null) G.over = false; sel = TOWNP; return s.savedAt; } } catch (e) {}
   return 0;
 }
 let report = null;
@@ -405,6 +451,21 @@ function buildChronicle() {
   for (const e of eventList()) { crAdd("TICK " + e.tick, 'dim'); crAdd(eventText(e), crMood(e.kind)); crGap(); }
   crFooter();
 }
+const AGE_STORY = ["",
+  "YOUR SMITHS HAVE LEARNED TO CAST BRONZE. STONE HALLS RISE WHERE HUTS ONCE STOOD.",
+  "IRON TOOLS CHANGE EVERYTHING. TIMBER HALLS WITH STEEP ROOFS FILL THE TOWN.",
+  "CASTLE WALLS AND GREAT HALLS. YOUR TOWN HAS BECOME A KINGDOM."];
+function openAgeCrawl(age) {
+  cr.lines = [];
+  crAdd("THE " + AGE_NAMES[age] + " AGE", 'ink', true); crGap();
+  crAdd(AGE_STORY[age], 'ink'); crGap();
+  const nb = BNAME.findIndex((n, k) => AGE_UNLOCK[k] === age);
+  if (nb > 0) { crAdd("NEW: " + BNAME[nb] + (nb === MINE ? " ON HILLS." : " ON GRASSLAND."), 'good'); crGap(); }
+  crAdd("FARMS, CAMPS, MINES AND SCHOLARS NOW MAKE " + Math.round(age * T.ageBonus) + "% MORE.", 'good'); crGap();
+  crAdd("EACH HOUSE NOW HOLDS " + roomPerHouse() + " PEOPLE.", 'good');
+  crFooter();
+  menu = null; msg = null; cr.open = true; cr.paused = false; cr.scroll = 0;
+}
 const crEnd = () => cr.lines.length * CR.lineH + 30;
 function crScroll(by) { cr.scroll = Math.max(0, Math.min(crEnd(), cr.scroll + by)); }
 function openCrawl(chronicle) { if (chronicle) buildChronicle(); else buildReport(); menu = null; msg = null; cr.open = true; cr.paused = false; cr.scroll = 0; }
@@ -457,10 +518,11 @@ function press(b) {
   }
   draw();
 }
+const menuTop = () => Math.min(80, Math.round((240 - (36 + menu.items.length * 24)) / 2));
 function tap(x, y) {
   if (G.over) { if (y >= 200) startOver(); return draw(); }
   if (menu) {
-    const top = 84 + 24;
+    const top = menuTop() + 28;
     if (x >= 12 && x < 228 && y >= top && y < top + menu.items.length * 24) { menu.i = ((y - top) / 24) | 0; confirmMenu(); }
     else menu = null;
   } else {
@@ -517,20 +579,24 @@ function draw() {
     const ox = GX + (i % N) * PITCH, oy = GY + ((i / N) | 0) * PITCH;
     cx.fillStyle = INK;
     if (p.b === NONE) blit(S[TSPR[p.t]], ox, oy);
-    else if (!p.built) { blit(S.scaffold, ox, oy); rect((ox + 1) * PX, (oy + 11) * PX, Math.floor(p.prog * 10 / btime(p.b)) * PX, PX, INK); }
-    else { blit(S[BSPR[p.b]], ox, oy); if ((p.b === FARM || p.b === LUMBER || p.b === LIBRARY) && !p.worked) { cx.fillStyle = INK; blit(S.idle, ox, oy); } }
+    else if (!p.built) { blit(S.scaffold, ox, oy); rect((ox + 1) * PX, (oy + 11) * PX, Math.floor(Math.min(1, p.prog / btime(p.b)) * 10) * PX, PX, INK); }
+    else {
+      blit(S[sprite(p.b)], ox, oy);
+      if (PRODUCER(p.b) && !p.worked) { cx.fillStyle = INK; blit(S.idle, ox, oy); }
+      if (p.b === TOWN && G.advancing) rect((ox + 1) * PX, (oy + 11) * PX, Math.floor(G.advancing.prog * 10 / T.ageTime) * PX, PX, '#7fd18b');
+    }
     if (i === sel) { cx.fillStyle = '#ffd23f'; blit(S.bracket, ox, oy); }
   });
   if (menu) {
-    const n = menu.items.length, H = 24 + n * 24 + 12;
-    rect(8, 80, 224, H, BG);
+    const n = menu.items.length, H = 24 + n * 24 + 12, top = menuTop();
+    rect(8, top, 224, H, BG);
     cx.strokeStyle = INK; cx.lineWidth = 1;
-    cx.strokeRect(8.5, 80.5, 223, H - 1); cx.strokeRect(10.5, 82.5, 219, H - 5);
-    text("BUILD   MATERIALS", 18, 88, INK);
-    menu.items.forEach((k, i) => {
-      const y = 108 + i * 24, on = i === menu.i;
+    cx.strokeRect(8.5, top + .5, 223, H - 1); cx.strokeRect(10.5, top + 2.5, 219, H - 5);
+    text(menu.title, 18, top + 8, INK);
+    menu.items.forEach((it, i) => {
+      const y = top + 28 + i * 24, on = i === menu.i;
       rect(12, y, 216, 22, on ? INK : BG);
-      text(k < 0 ? "CANCEL" : BNAME[k].padEnd(12) + String(cost(k)).padStart(4), 18, y + 3, on ? BG : INK);
+      text(it.go ? it.label.padEnd(12) + String(it.cost).padStart(4) : it.label, 18, y + 3, on ? BG : INK);
     });
   }
 }
@@ -648,6 +714,7 @@ function renderStats() {
     ["Food", fmt(G.food) + " " + sgn(rate.f)],
     ["Materials", fmt(G.mat) + " " + sgn(rate.m)],
     ["Knowledge", fmt(G.know) + " " + sgn(rate.k)],
+    ["Age", AGE_NAMES[G.age].toLowerCase().replace(/^./, c => c.toUpperCase()) + (G.advancing ? ` <small>→ ${AGE_NAMES[G.advancing.to].toLowerCase()} ${Math.floor(G.advancing.prog * 100 / T.ageTime)}%</small>` : G.age < 3 ? ` <small>next: ${ageCost(G.age + 1)} knowledge</small>` : '')],
     ["People", `${G.people} <small>of ${housing()} room</small>`],
     ["Idle workers", String(idle)],
     ["Growing", G.food <= 0 ? `<small class="dn">starving ${G.starve}/${T.ticksToStarve}</small>` : `${G.grow} <small>of ${T.ticksToGrow} ticks</small>`]
@@ -667,7 +734,7 @@ tune.addEventListener('input', e => { const k = e.target.id.slice(2); const v = 
 document.getElementById('defaults').addEventListener('click', () => { T = Object.assign({}, DEF); for (const k in DEF) document.getElementById('t-' + k).value = T[k]; mark(); save(); renderStats(); });
 document.getElementById('copy').addEventListener('click', async () => {
   const changed = Object.keys(DEF).filter(k => T[k] !== DEF[k]);
-  const lines = ["Empyr sim settings (simulator 0.7.0)", changed.length ? "Changed:" : "No changes from the firmware.", ...changed.map(k => `  ${FW[k]}: ${DEF[k]} -> ${T[k]}`)];
+  const lines = ["Empyr sim settings (simulator 0.8.0)", changed.length ? "Changed:" : "No changes from the firmware.", ...changed.map(k => `  ${FW[k]}: ${DEF[k]} -> ${T[k]}`)];
   const s = lines.join('\n'), out = document.getElementById('out'), btn = document.getElementById('copy');
   out.value = s; out.hidden = false;
   try { await navigator.clipboard.writeText(s); btn.textContent = 'Copied'; } catch (e) { out.select(); btn.textContent = 'Select and copy below'; }
