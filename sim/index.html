@@ -365,6 +365,7 @@ function openMenuOrInfo() {
       say("PEOPLE " + G.people + "/" + housing(), 2500);
       if (G.age < 3) { const to = G.age + 1; items.push({label: AGE_NAMES[to] + " AGE", cost: ageCost(to), go: () => startAge(to)}); }
     }
+    items.push({label: "SCREEN OFF", go: () => { screenOff = true; }});
     items.push({label: "NEW GAME", go: () => { menu = {title: "START OVER?", i: 1, items: [{label: "YES, NEW GAME", go: () => { startOver(); say("NEW GAME"); }}, {label: "NO"}]}; }});
     items.push({label: "CANCEL"});
     menu = {title: "TOWN    KNOWLEDGE", i: 0, items};
@@ -579,7 +580,7 @@ function drawEnd() {
   ctext("M: NEW GAME", 214, INK);
 }
 function draw() {
-  cv.style.filter = dim ? 'brightness(0.3)' : '';
+  cv.style.filter = screenOff ? 'brightness(0)' : dim ? 'brightness(0.3)' : '';
   if (cr.open) return drawCrawl();
   if (G.over) return drawEnd();
   rect(0, 0, 240, 240, BG);
@@ -660,14 +661,15 @@ addEventListener('keydown', e => {
 // The game's own speed (Idle, Watching, Engaged) is G.speed; "current" is what
 // it runs at now, after the auto-slowdown. The simulator clock only speeds up
 // time for testing.
+let screenOff = false;  // backlight off from the town center; the game keeps running
 let current = 2, dim = false, lastInput = 0, simNow = 0, tickAcc = 0, clockMult = 1, acc = 0, last = performance.now(), lastUi = 0;
 const quickBox = document.getElementById('quick');
 const unitMs = () => quickBox.checked ? 1000 : 60000;
 const tickMs = i => 1000 * Math.max(0.01, [T.idleSec, T.watchSec, T.engagedSec][i]);
 function wake() {
   lastInput = simNow;
-  const was = dim;
-  dim = false;
+  const was = dim || screenOff;
+  dim = false; screenOff = false;
   current = G.speed;
   return was;
 }
@@ -728,6 +730,7 @@ function renderStats() {
     if (current === 2 && toSlow > 0) t += ` Slows to watching after ${dur(toSlow)} with no input.`;
     else if (!dim && toIdle > 0) t += current === 0 ? ` Dims after ${dur(toIdle)} with no input.` : ` Goes idle and dims after ${dur(toIdle)} with no input.`;
     else if (dim) t += ' Screen dimmed: any input wakes it.';
+    if (screenOff) t += ' Screen off: any input turns it back on.';
   }
   if (cr.open) t += ' The game waits while the crawl is open.';
   document.getElementById('clock').textContent = t;
