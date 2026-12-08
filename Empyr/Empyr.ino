@@ -39,7 +39,7 @@
 #include <HTTPUpdate.h>
 #include "sprites.h"
 
-#define EMPYR_VERSION "0.4.0"
+#define EMPYR_VERSION "0.4.1"
 
 // ---------- Board pins ----------
 #define PIN_LCD_DC    45
@@ -83,15 +83,15 @@ enum Building { B_NONE, B_TOWN, B_HOUSE, B_FARM, B_LUMBER, B_LIBRARY };
 const char *TERRAIN_NAMES[] = {"GRASSLAND", "RIVER", "FOREST", "HILLS", "MOUNTAIN"};
 const char *BUILDING_NAMES[] = {"", "TOWN CENTER", "HOUSE", "FARM", "LUMBER CAMP", "LIBRARY"};
 const char *BUILDING_SHORT[] = {"", "TOWN", "HOUSE", "FARM", "CAMP", "LIBRARY"};
-const int BUILD_COST[] = {0, 0, 10, 8, 6, 15};        // materials
+const int BUILD_COST[] = {0, 0, 15, 10, 8, 25};       // materials
 const int BUILD_TICKS[] = {0, 0, 12, 8, 8, 16};       // ticks with a worker on it
 
 const unsigned long TICK_MS = 1000;   // one tick per second for now
 const long FOOD_PER_FARM = 50;        // on grassland
 const long FOOD_PER_RIVER_FARM = 80;
-const long MATERIALS_PER_CAMP = 40;
+const long MATERIALS_PER_CAMP = 20;
 const long KNOWLEDGE_PER_LIBRARY = 20;
-const long TOWN_FOOD = 10, TOWN_MATERIALS = 10, TOWN_KNOWLEDGE = 5;
+const long TOWN_FOOD = 10, TOWN_MATERIALS = 5, TOWN_KNOWLEDGE = 5;
 const long FOOD_EATEN_PER_PERSON = 10;
 const long FOOD_TO_GROW = 2000;       // need 20 food stored to grow
 const long FOOD_COST_OF_PERSON = 1000;
