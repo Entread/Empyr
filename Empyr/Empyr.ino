@@ -39,7 +39,7 @@
 #include <HTTPUpdate.h>
 #include "sprites.h"
 
-#define EMPYR_VERSION "0.5.0"
+#define EMPYR_VERSION "0.5.1"
 
 // ---------- Board pins ----------
 #define PIN_LCD_DC    45
@@ -67,6 +67,7 @@ Arduino_GFX *gfx = new Arduino_ST7789(bus, PIN_LCD_RST, 0 /* rotation */, true /
 // ---------- Look ----------
 const uint16_t INK = 0xEF3A;  // #e9e4d4, off-white
 const uint16_t BG  = 0x0861;  // #0e0e0c, near black
+const uint16_t SEL = 0xFE87;  // #ffd23f, yellow for the selected plot
 const int PX = 3;             // one art pixel = 3 x 3 screen pixels
 
 // Layout in art pixels: an 8-pixel status bar, then a 5 x 5 grid of
@@ -150,7 +151,7 @@ bool wasTouching = false;
 
 // ---------- Drawing ----------
 // Draw a sprite: each run of '#' in a row becomes one filled rectangle.
-void blit(const char *const rows[], int height, int ox, int oy) {
+void blit(const char *const rows[], int height, int ox, int oy, uint16_t color = INK) {
   for (int y = 0; y < height; y++) {
     const char *row = rows[y];
     int len = strlen(row);
@@ -159,7 +160,7 @@ void blit(const char *const rows[], int height, int ox, int oy) {
       if (row[x] == '#') {
         int w = 0;
         while (x + w < len && row[x + w] == '#') w++;
-        gfx->fillRect((ox + x) * PX, (oy + y) * PX, w * PX, PX, INK);
+        gfx->fillRect((ox + x) * PX, (oy + y) * PX, w * PX, PX, color);
         x += w;
       } else {
         x++;
@@ -234,7 +235,7 @@ void drawPlot(int index) {
     blit(buildingSprite(p.building), 12, ox, oy);
     if (needsWorker(p.building) && !p.worked) blit(S_IDLE, 12, ox, oy);
   }
-  if (index == selected) blit(S_BRACKET, 12, ox, oy);
+  if (index == selected) blit(S_BRACKET, 12, ox, oy, SEL);
 }
 
 void selectPlot(int index) {

@@ -43,7 +43,7 @@ button,input{font:inherit;color:inherit}
 .btns button:active,.btns button.on{transform:translateY(2px);box-shadow:0 1px 0 #aaa597}
 .hint{margin:0;color:var(--mute);font-size:13px;text-align:center}
 </style>
-<header class="top"><h1>Empyr simulator</h1><p>Same rules as firmware <span id="ver">0.5.0</span></p></header>
+<header class="top"><h1>Empyr simulator</h1><p>Same rules as firmware <span id="ver">0.5.1</span></p></header>
 <main class="wrap">
 <section>
 <div class="dev">
@@ -298,7 +298,7 @@ function draw() {
     if (p.b === NONE) blit(S[TSPR[p.t]], ox, oy);
     else if (!p.built) { blit(S.scaffold, ox, oy); rect((ox + 1) * PX, (oy + 11) * PX, Math.floor(p.prog * 10 / btime(p.b)) * PX, PX, INK); }
     else { blit(S[BSPR[p.b]], ox, oy); if ((p.b === FARM || p.b === LUMBER || p.b === LIBRARY) && !p.worked) { cx.fillStyle = INK; blit(S.idle, ox, oy); } }
-    if (i === sel) { cx.fillStyle = INK; blit(S.bracket, ox, oy); }
+    if (i === sel) { cx.fillStyle = '#ffd23f'; blit(S.bracket, ox, oy); }
   });
   if (menu) {
     const n = menu.items.length, H = 24 + n * 24 + 12;
