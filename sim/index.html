@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Empyr simulator</title>
+<meta name="claude:search" content="A browser simulator for Empyr, a tiny real-time civilization game for a 240 by 240 pixel handheld screen. Tap plots, use the three device buttons, change game speed and tune the rules to test balance. It looks like a cream handheld with a black 1-bit pixel-art screen, with stats, an event log and tuning controls below.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Silkscreen&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a workbench for a tiny handheld game, calm and precise.
+   IDEA: the device itself on a dark bench, with a test rig beneath it.
+   PICTURE: the cream Waveshare case with its 1-bit screen, live and playable.
+   COLOUR and TYPE: near-black bench, off-white ink, cream case, one amber accent; Silkscreen for labels, Inter for text.
+   LAYOUT: device first, controls under it, then readouts, log and tuning in a single column on phones, two columns on wide screens. */
+:root{color-scheme:dark;--bg:#141412;--panel:#1c1b18;--line:#34322c;--ink:#e9e4d4;--mute:#9b978b;--acc:#f0b54a;--case:#ebe8df}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,.px{font-family:Silkscreen,monospace;font-weight:400}
+button,input{font:inherit;color:inherit}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.top{max-width:1100px;margin:0 auto;padding:20px 16px 8px;display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.top h1{margin:0;font-size:32px;line-height:1}
+.top p{margin:0;color:var(--mute);font-size:13px}
+.wrap{max-width:1100px;margin:0 auto;padding:8px 16px 40px;display:grid;gap:20px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:900px){.wrap{grid-template-columns:minmax(0,520px) minmax(0,1fr);align-items:start}}
+.dev{background:var(--case);border:2px solid #cfcabd;border-radius:clamp(28px,9vw,52px);padding:clamp(14px,5vw,28px);display:flex;flex-direction:column;align-items:center;gap:clamp(14px,4vw,22px);box-shadow:0 18px 40px #0008,inset 0 -6px 0 #d6d2c6}
+.scr{width:100%;max-width:480px;aspect-ratio:1;border:clamp(5px,1.6vw,8px) solid #20201d;border-radius:6px;background:#0e0e0c;touch-action:manipulation}
+.scr canvas{display:block;width:100%;height:100%;image-rendering:pixelated;cursor:pointer}
+.btns{display:flex;gap:clamp(18px,7vw,40px)}
+.btns button{width:clamp(64px,18vw,84px);height:44px;border-radius:22px;background:#d6d2c6;border:1px solid #aaa597;box-shadow:0 3px 0 #aaa597;color:#6d695e;font-size:12px;font-family:Silkscreen,monospace;cursor:pointer}
+.btns button:active,.btns button.on{transform:translateY(2px);box-shadow:0 1px 0 #aaa597}
+.hint{margin:0;color:var(--mute);font-size:13px;text-align:center}
+</style>
+<header class="top"><h1>Empyr simulator</h1><p>Same rules as firmware <span id="ver">0.5.0</span></p></header>
+<main class="wrap">
+<section>
+<div class="dev">
+<div class="scr"><canvas id="cv" width="240" height="240" aria-label="Game screen. Tap a plot to select it, tap it again to build."></canvas></div>
+<div class="btns"><button id="bL" aria-label="Left button">L</button><button id="bM" aria-label="Middle button">M</button><button id="bR" aria-label="Right button">R</button></div>
+</div>
+<p class="hint" style="margin-top:12px">Tap a plot to select it, tap again to build. Buttons: L and R move, M builds or shows info. On a keyboard use the arrow keys and Enter.</p>
+</section>
+<style>
+.side{display:flex;flex-direction:column;gap:16px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px}
+.card h2{margin:0 0 10px;font-size:14px;letter-spacing:.5px;color:var(--mute)}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.seg{display:flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.seg button{border:0;background:none;padding:0 12px;height:44px;cursor:pointer;color:var(--mute)}
+.seg button.on{background:var(--ink);color:#141412;font-weight:600}
+.act{height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:#24231f;cursor:pointer}
+.act:focus-visible,.seg button:focus-visible,.btns button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin:0}
+.stats div{border-top:1px solid var(--line);padding-top:6px}
+.stats dt{color:var(--mute);font-size:13px}
+.stats dd{margin:0;font-size:20px;font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums}
+.stats small{font-size:13px;font-weight:400;color:var(--mute)}
+.up{color:#9fd48a}.dn{color:#ff8a70}
+.log{list-style:none;margin:0;padding:0;max-height:220px;overflow:auto;font-size:14px}
+.log li{display:flex;gap:10px;padding:4px 0;border-bottom:1px solid #26251f}
+.log b{color:var(--mute);font-weight:400;min-width:5.5em;font-variant-numeric:tabular-nums}
+.log li.bad{color:#ff8a70}
+</style>
+<div class="side">
+<div class="card">
+<h2>Speed</h2>
+<div class="row">
+<div class="seg" id="speed" role="group" aria-label="Game speed"></div>
+<button class="act" id="step">Step 1 tick</button>
+<button class="act" id="reset">New game</button>
+</div>
+<p class="hint" style="text-align:left;margin:10px 0 0" id="clock"></p>
+</div>
+<div class="card">
+<h2>Town</h2>
+<dl class="stats" id="stats"></dl>
+</div>
+<div class="card">
+<h2>Event log</h2>
+<ul class="log" id="log"></ul>
+</div>
+<style>
+details.card summary{cursor:pointer;font-family:Silkscreen,monospace;font-size:14px;color:var(--mute);min-height:28px}
+fieldset{border:0;border-top:1px solid var(--line);margin:12px 0 0;padding:10px 0 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px 12px}
+legend{padding:0 6px 0 0;font-size:13px;color:var(--acc)}
+label{display:flex;flex-direction:column;gap:2px;font-size:13px;color:var(--mute)}
+label.chg{color:var(--acc)}
+input{height:40px;border-radius:8px;border:1px solid var(--line);background:#121210;padding:0 10px;font-size:16px}
+textarea{width:100%;min-height:140px;margin-top:10px;background:#121210;color:var(--ink);border:1px solid var(--line);border-radius:8px;font:13px/1.4 ui-monospace,monospace;padding:8px}
+</style>
+<details class="card" id="tuneBox" open>
+<summary>Tuning</summary>
+<p class="hint" style="text-align:left;margin:8px 0 0">Changes apply straight away. Values in orange differ from the firmware. When you like a set, tap Copy settings and paste it to Claude.</p>
+<div id="tune"></div>
+<div class="row" style="margin-top:12px">
+<button class="act" id="copy">Copy settings</button>
+<button class="act" id="defaults">Back to firmware values</button>
+</div>
+<textarea id="out" hidden readonly aria-label="Settings to copy"></textarea>
+</details>
+</div>
+</main>
+<script>
+{
+// ---------- Sprites (same as sprites.h) ----------
+const S = {
+grass:["............","............","..#.....#...",".#.#...#.#..","............","............",".....#......","....#.#.....","............","..#......#..",".#.#....#.#.","............"],
+river:["............",".##....##...","#..#..#..#..","....##....##","............","..##....##..",".#..#..#..#.","#....##....#","............",".##....##...","#..#..#..#..","....##....##"],
+forest:["............","...#........","..###.......",".#####...#..","..###...###.",".#####.#####","#######.###.","...#...#####","...#....#...","...#....#...","............","............"],
+hills:["............","............","............","....###.....","...#...#....","..#.....#...",".#...###.#..","#...#...#.#.","...#.....#.#","..#.......#.","............","............"],
+mountain:[".....#......","....###.....","...##.##....","...#...#....","..#..#..#...","..#.#.#.#...",".#.......#..",".#..#....#..","#..#.#....#.","#.#...#...#.","############","............"],
+town:["......##....","......###...","......#.....","..#.#.#.#.#.","..#########.","...#.....#..","...#.#.#.#..","...#.....#..","...#..#..#..","...#.###.#..","..#########.","............"],
+house:["............","............",".....##.....","....#..#....","...#....#...","..#......#..",".##########.","..#......#..","..#.##.#.#..","..#....#.#..","..########..","............"],
+farm:["............","#.#.#.#.#.#.","############","............",".#.#.#.#.#.#","############","............","#.#.#.#.#.#.","############","............",".#.#.#.#.#.#","############"],
+lumber:["............","..##........",".####.......",".###........","..#.#.......",".....#......","......#.....","............",".#########..","#.#.......#.",".#########..","............"],
+library:["............","......#.....","....#####...","..#########.","............","..#.#.#.#.#.","..#.#.#.#.#.","..#.#.#.#.#.","..#.#.#.#.#.","............",".###########","............"],
+scaffold:["............","............","..#...#...#.","..#...#...#.","..#########.","..#...#...#.","..#...#...#.","..#########.","..#...#...#.","..#...#...#.","............","............"],
+bracket:["###......###","#..........#","#..........#","............","............","............","............","............","............","#..........#","#..........#","###......###"],
+idle:["............","........###.",".........#..","........###.","............","............","............","............","............","............","............","............"]};
+const I = {food:["..#..",".###.","..#..",".###.","..#.."],mat:["#####","#.#.#","#####",".#.#.","#####"],know:["##.##","#.#.#","#.#.#","#.#.#","##.##"],ppl:["..#..",".###.","..#..",".#.#.",".#.#."]};
+const DIG = ["### #.# #.# #.# ###",".#. ##. .#. .#. ###","### ..# ### #.. ###","### ..# .## ..# ###","#.# #.# ### ..# ..#","### #.. ### ..# ###","### #.. ### #.# ###","### ..# ..# .#. .#.","### #.# ### #.# ###","### #.# ### ..# ###"].map(s=>s.split(' '));
+// 5x7 font for the screen's text (the board uses the GFX library's built-in font at size 2)
+const F = {A:".###. #...# #...# ##### #...# #...# #...#",B:"####. #...# #...# ####. #...# #...# ####.",C:".###. #...# #.... #.... #.... #...# .###.",D:"####. #...# #...# #...# #...# #...# ####.",E:"##### #.... #.... ####. #.... #.... #####",F:"##### #.... #.... ####. #.... #.... #....",G:".###. #...# #.... #.### #...# #...# .####",H:"#...# #...# #...# ##### #...# #...# #...#",I:".###. ..#.. ..#.. ..#.. ..#.. ..#.. .###.",J:"..### ...#. ...#. ...#. ...#. #..#. .##..",K:"#...# #..#. #.#.. ##... #.#.. #..#. #...#",L:"#.... #.... #.... #.... #.... #.... #####",M:"#...# ##.## #.#.# #.#.# #...# #...# #...#",N:"#...# #...# ##..# #.#.# #..## #...# #...#",O:".###. #...# #...# #...# #...# #...# .###.",P:"####. #...# #...# ####. #.... #.... #....",Q:".###. #...# #...# #...# #.#.# #..#. .##.#",R:"####. #...# #...# ####. #.#.. #..#. #...#",S:".#### #.... #.... .###. ....# ....# ####.",T:"##### ..#.. ..#.. ..#.. ..#.. ..#.. ..#..",U:"#...# #...# #...# #...# #...# #...# .###.",V:"#...# #...# #...# #...# #...# .#.#. ..#..",W:"#...# #...# #...# #.#.# #.#.# #.#.# .#.#.",X:"#...# #...# .#.#. ..#.. .#.#. #...# #...#",Y:"#...# #...# .#.#. ..#.. ..#.. ..#.. ..#..",Z:"##### ....# ...#. ..#.. .#... #.... #####",
+"0":".###. #...# #..## #.#.# ##..# #...# .###.","1":"..#.. .##.. ..#.. ..#.. ..#.. ..#.. .###.","2":".###. #...# ....# ...#. ..#.. .#... #####","3":"##### ...#. ..#.. ...#. ....# #...# .###.","4":"...#. ..##. .#.#. #..#. ##### ...#. ...#.","5":"##### #.... ####. ....# ....# #...# .###.","6":"..##. .#... #.... ####. #...# #...# .###.","7":"##### ....# ...#. ..#.. .#... .#... .#...","8":".###. #...# #...# .###. #...# #...# .###.","9":".###. #...# #...# .#### ....# ...#. .##..",
+"!":"..#.. ..#.. ..#.. ..#.. ..#.. ..... ..#..","-":"..... ..... ..... ##### ..... ..... .....","+":"..... ..#.. ..#.. ##### ..#.. ..#.. .....","%":"##... ##..# ...#. ..#.. .#... #..## ...##","/":"..... ....# ...#. ..#.. .#... #.... .....",":":"..... .##.. .##.. ..... .##.. .##.. .....","'":".##.. ..#.. .#... ..... ..... ..... .....",".":"..... ..... ..... ..... ..... .##.. .##.."};
+
+// ---------- Rules (firmware 0.5.0) ----------
+const DEF = {startFood:20,startMat:15,startPeople:3,costHouse:15,costFarm:10,costLumber:8,costLibrary:25,timeHouse:12,timeFarm:8,timeLumber:8,timeLibrary:16,farm:0.5,riverFarm:0.8,camp:0.2,library:0.2,townFood:0.1,townMat:0.05,townKnow:0.05,eat:0.1,foodToGrow:20,personCost:10,ticksToGrow:15,ticksToStarve:20,baseHousing:5,perHouse:4};
+const FW = {startFood:"start food",startMat:"start materials",startPeople:"start people",costHouse:"BUILD_COST house",costFarm:"BUILD_COST farm",costLumber:"BUILD_COST lumber camp",costLibrary:"BUILD_COST library",timeHouse:"BUILD_TICKS house",timeFarm:"BUILD_TICKS farm",timeLumber:"BUILD_TICKS lumber camp",timeLibrary:"BUILD_TICKS library",farm:"FOOD_PER_FARM",riverFarm:"FOOD_PER_RIVER_FARM",camp:"MATERIALS_PER_CAMP",library:"KNOWLEDGE_PER_LIBRARY",townFood:"TOWN_FOOD",townMat:"TOWN_MATERIALS",townKnow:"TOWN_KNOWLEDGE",eat:"FOOD_EATEN_PER_PERSON",foodToGrow:"FOOD_TO_GROW",personCost:"FOOD_COST_OF_PERSON",ticksToGrow:"TICKS_TO_GROW",ticksToStarve:"TICKS_TO_STARVE",baseHousing:"BASE_HOUSING",perHouse:"HOUSING_PER_HOUSE"};
+const GROUPS = [["Start",[["startFood","Food"],["startMat","Materials"],["startPeople","People"]]],
+["Cost in materials",[["costFarm","Farm"],["costLumber","Lumber camp"],["costHouse","House"],["costLibrary","Library"]]],
+["Build time in ticks",[["timeFarm","Farm"],["timeLumber","Lumber camp"],["timeHouse","House"],["timeLibrary","Library"]]],
+["Output per tick",[["farm","Farm food"],["riverFarm","River farm food"],["camp","Camp materials"],["library","Library knowledge"],["townFood","Town food"],["townMat","Town materials"],["townKnow","Town knowledge"]]],
+["People",[["eat","Food eaten each"],["foodToGrow","Food needed to grow"],["personCost","Food cost of a person"],["ticksToGrow","Ticks to grow"],["ticksToStarve","Ticks to starve"],["baseHousing","Base housing"],["perHouse","Housing per house"]]]];
+let T = Object.assign({}, DEF);
+try { const s = JSON.parse(localStorage.getItem('empyr-sim-tune-v1') || 'null'); if (s) for (const k in DEF) if (typeof s[k] === 'number') T[k] = s[k]; } catch (e) {}
+const h = v => Math.round(v * 100);
+
+const GRASS=0,RIVER=1,FOREST=2,HILLS=3,MOUNTAIN=4;
+const NONE=0,TOWN=1,HOUSE=2,FARM=3,LUMBER=4,LIBRARY=5;
+const TNAME = ["GRASSLAND","RIVER","FOREST","HILLS","MOUNTAIN"], TSPR = ["grass","river","forest","hills","mountain"];
+const BNAME = ["","TOWN CENTER","HOUSE","FARM","LUMBER CAMP","LIBRARY"], BSHORT = ["","TOWN","HOUSE","FARM","CAMP","LIBRARY"], BSPR = ["","town","house","farm","lumber","library"];
+const cost = k => [0,0,T.costHouse,T.costFarm,T.costLumber,T.costLibrary][k];
+const btime = k => Math.max(1, [0,0,T.timeHouse,T.timeFarm,T.timeLumber,T.timeLibrary][k]);
+const N = 5, CELLS = 25, GX = 4, GY = 8, PITCH = 15, PX = 3, TOWNP = 12;
+const MAP = [[FOREST,FOREST,GRASS,HILLS,MOUNTAIN],[FOREST,GRASS,GRASS,GRASS,HILLS],[GRASS,GRASS,GRASS,GRASS,GRASS],[RIVER,GRASS,GRASS,GRASS,FOREST],[RIVER,RIVER,GRASS,FOREST,FOREST]];
+
+let G, sel, menu = null, msg = null, log = [], rate = {f:0,m:0,k:0};
+const say = (text, ms = 1500) => { msg = {text, until: performance.now() + ms}; };
+const note = (text, bad) => { log.unshift({t: G.tick, text, bad}); log.length = Math.min(log.length, 60); renderLog(); };
+
+function newGame() {
+  G = {plots: [], food: h(T.startFood), mat: h(T.startMat), know: 0, people: Math.round(T.startPeople), grow: 0, starve: 0, tick: 0};
+  for (let i = 0; i < CELLS; i++) G.plots.push({t: MAP[(i / N) | 0][i % N], b: NONE, prog: 0, built: false, worked: false});
+  G.plots[TOWNP].b = TOWN; G.plots[TOWNP].built = true;
+  sel = TOWNP; menu = null; msg = null; log = []; rate = {f:0,m:0,k:0};
+  renderLog();
+}
+const housing = () => Math.round(T.baseHousing) + G.plots.filter(p => p.b === HOUSE && p.built).length * Math.round(T.perHouse);
+function assignWorkers() {
+  let free = G.people;
+  for (const p of G.plots) p.worked = false;
+  for (let pass = 0; pass < 4; pass++) for (const p of G.plots) {
+    if (free === 0) return 0;
+    const wants = pass === 0 ? p.built && p.b === FARM : pass === 1 ? p.b !== NONE && !p.built : pass === 2 ? p.built && p.b === LUMBER : p.built && p.b === LIBRARY;
+    if (wants) { p.worked = true; free--; }
+  }
+  return free;
+}
+function gameTick() {
+  const f0 = G.food, m0 = G.mat, k0 = G.know;
+  G.tick++;
+  assignWorkers();
+  G.food += h(T.townFood); G.mat += h(T.townMat); G.know += h(T.townKnow);
+  for (const p of G.plots) {
+    if (!p.worked) continue;
+    if (!p.built) {
+      p.prog++;
+      if (p.prog >= btime(p.b)) { p.built = true; say(BSHORT[p.b] + " BUILT"); note(BNAME[p.b].toLowerCase() + " built"); }
+      continue;
+    }
+    if (p.b === FARM) G.food += p.t === RIVER ? h(T.riverFarm) : h(T.farm);
+    if (p.b === LUMBER) G.mat += h(T.camp);
+    if (p.b === LIBRARY) G.know += h(T.library);
+  }
+  G.food -= G.people * h(T.eat);
+  if (G.food <= 0) {
+    G.food = 0; G.grow = 0;
+    if (++G.starve >= T.ticksToStarve && G.people > 1) { G.people--; G.starve = 0; say("STARVING! -1", 2500); note("starving, lost a person (" + G.people + " left)", true); }
+  } else {
+    G.starve = 0;
+    if (G.food >= h(T.foodToGrow) && G.people < housing()) {
+      if (++G.grow >= T.ticksToGrow) { G.people++; G.food -= h(T.personCost); G.grow = 0; say("+1 PERSON"); note("grew to " + G.people + " people"); }
+    } else G.grow = 0;
+  }
+  rate = {f: G.food - f0, m: G.mat - m0, k: G.know - k0};
+}
+const canBuild = (k, t) => k === FARM ? t === GRASS || t === RIVER : k === LUMBER ? t === FOREST : (k === HOUSE || k === LIBRARY) ? t === GRASS : false;
+function openMenuOrInfo() {
+  const p = G.plots[sel];
+  if (p.b !== NONE && !p.built) return say("BUILDING " + Math.floor(p.prog * 100 / btime(p.b)) + "%", 2000);
+  if (p.b === TOWN) return say("PEOPLE " + G.people + "/" + housing(), 2500);
+  if (p.b === HOUSE) return say("HOUSE: ROOM +" + Math.round(T.perHouse), 2000);
+  if (p.b !== NONE) return say(BSHORT[p.b] + ": " + (p.worked ? "WORKING" : "NO WORKER"), 2000);
+  const items = [FARM, LUMBER, HOUSE, LIBRARY].filter(k => canBuild(k, p.t));
+  if (!items.length) return say("CAN'T BUILD HERE");
+  items.push(-1);
+  menu = {items, i: 0};
+}
+function confirmMenu() {
+  const k = menu.items[menu.i];
+  menu = null;
+  if (k < 0) return;
+  if (G.mat < h(cost(k))) return say("NEED " + cost(k) + " MATERIALS", 2000);
+  G.mat -= h(cost(k));
+  const p = G.plots[sel]; p.b = k; p.built = false; p.prog = 0;
+  say("BUILDING...");
+  note("started " + BNAME[k].toLowerCase() + " (" + cost(k) + " materials)");
+}
+function press(b) {
+  if (menu) {
+    const n = menu.items.length;
+    if (b === 'L') menu.i = (menu.i + n - 1) % n;
+    if (b === 'R') menu.i = (menu.i + 1) % n;
+    if (b === 'M') confirmMenu();
+  } else {
+    if (b === 'L') sel = (sel + CELLS - 1) % CELLS;
+    if (b === 'R') sel = (sel + 1) % CELLS;
+    if (b === 'M') openMenuOrInfo();
+  }
+  draw();
+}
+function tap(x, y) {
+  if (menu) {
+    const top = 84 + 24;
+    if (x >= 12 && x < 228 && y >= top && y < top + menu.items.length * 24) { menu.i = ((y - top) / 24) | 0; confirmMenu(); }
+    else menu = null;
+  } else {
+    if (x < GX * PX || y < GY * PX) return;
+    const col = Math.min(N - 1, ((x - GX * PX) / (PITCH * PX)) | 0), row = Math.min(N - 1, ((y - GY * PX) / (PITCH * PX)) | 0);
+    const i = row * N + col;
+    if (i === sel) openMenuOrInfo();
+    else { sel = i; const p = G.plots[i]; say(p.b === NONE ? TNAME[p.t] : BNAME[p.b]); }
+  }
+  draw();
+}
+
+// ---------- Screen ----------
+const cv = document.getElementById('cv'), cx = cv.getContext('2d');
+const INK = '#e9e4d4', BG = '#0e0e0c';
+const rect = (x, y, w, hh, c) => { cx.fillStyle = c; cx.fillRect(x, y, w, hh); };
+function blit(rows, ox, oy) {
+  rows.forEach((r, y) => { let x = 0; while (x < r.length) { if (r[x] === '#') { let w = 0; while (r[x + w] === '#') w++; rect((ox + x) * PX, (oy + y) * PX, w * PX, PX, cx.fillStyle); x += w; } else x++; } });
+}
+function num(v, ox, oy) { v = Math.max(0, Math.min(999, Math.floor(v))); String(v).split('').forEach((d, i) => blit(DIG[+d], ox + i * 4, oy)); }
+function text(s, x, y, c) {
+  cx.fillStyle = c;
+  for (let i = 0; i < s.length; i++) { const g = F[s[i]]; if (!g) continue; g.split(' ').forEach((r, ry) => { for (let rx = 0; rx < 5; rx++) if (r[rx] === '#') cx.fillRect(x + i * 12 + rx * 2, y + ry * 2, 2, 2); }); }
+}
+function draw() {
+  rect(0, 0, 240, 240, BG);
+  cx.fillStyle = INK;
+  if (msg && performance.now() < msg.until) text(msg.text, 12, 3, INK);
+  else {
+    msg = null; cx.fillStyle = INK;
+    blit(I.food, 4, 1); num(G.food / 100, 10, 1);
+    blit(I.mat, 23, 1); num(G.mat / 100, 29, 1);
+    blit(I.know, 42, 1); num(G.know / 100, 48, 1);
+    blit(I.ppl, 61, 1); num(G.people, 67, 1);
+  }
+  cx.fillStyle = INK;
+  for (let x = 4; x < 76; x += 2) rect(x * PX, 7 * PX, PX, PX, INK);
+  G.plots.forEach((p, i) => {
+    const ox = GX + (i % N) * PITCH, oy = GY + ((i / N) | 0) * PITCH;
+    cx.fillStyle = INK;
+    if (p.b === NONE) blit(S[TSPR[p.t]], ox, oy);
+    else if (!p.built) { blit(S.scaffold, ox, oy); rect((ox + 1) * PX, (oy + 11) * PX, Math.floor(p.prog * 10 / btime(p.b)) * PX, PX, INK); }
+    else { blit(S[BSPR[p.b]], ox, oy); if ((p.b === FARM || p.b === LUMBER || p.b === LIBRARY) && !p.worked) { cx.fillStyle = INK; blit(S.idle, ox, oy); } }
+    if (i === sel) { cx.fillStyle = INK; blit(S.bracket, ox, oy); }
+  });
+  if (menu) {
+    const n = menu.items.length, H = 24 + n * 24 + 12;
+    rect(8, 80, 224, H, BG);
+    cx.strokeStyle = INK; cx.lineWidth = 1;
+    cx.strokeRect(8.5, 80.5, 223, H - 1); cx.strokeRect(10.5, 82.5, 219, H - 5);
+    text("BUILD   MATERIALS", 18, 88, INK);
+    menu.items.forEach((k, i) => {
+      const y = 108 + i * 24, on = i === menu.i;
+      rect(12, y, 216, 22, on ? INK : BG);
+      text(k < 0 ? "CANCEL" : BNAME[k].padEnd(12) + String(cost(k)).padStart(4), 18, y + 3, on ? BG : INK);
+    });
+  }
+}
+
+// ---------- Inputs ----------
+cv.addEventListener('pointerdown', e => { const r = cv.getBoundingClientRect(); tap(((e.clientX - r.left) * 240 / r.width) | 0, ((e.clientY - r.top) * 240 / r.height) | 0); });
+for (const b of ['L','M','R']) document.getElementById('b' + b).addEventListener('click', () => press(b));
+addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+  const b = {ArrowLeft:'L',ArrowRight:'R',Enter:'M'}[e.key];
+  if (b) { e.preventDefault(); press(b); const el = document.getElementById('b' + b); el.classList.add('on'); setTimeout(() => el.classList.remove('on'), 120); }
+});
+
+// ---------- Speed and loop ----------
+const SPEEDS = [["Pause",0],["1x",1],["4x",4],["16x",16],["60x",60]];
+let speed = 1, acc = 0, last = performance.now(), lastUi = 0;
+const seg = document.getElementById('speed');
+seg.innerHTML = SPEEDS.map(([l, v]) => `<button data-v="${v}" aria-pressed="${v === speed}" class="${v === speed ? 'on' : ''}">${l}</button>`).join('');
+seg.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; speed = +b.dataset.v; acc = 0; for (const x of seg.children) { const on = x === b; x.classList.toggle('on', on); x.setAttribute('aria-pressed', on); } });
+document.getElementById('step').addEventListener('click', () => { gameTick(); draw(); renderStats(); });
+document.getElementById('reset').addEventListener('click', () => { newGame(); draw(); renderStats(); });
+function loop(now) {
+  acc += (now - last) * speed / 1000; last = now;
+  let n = 0;
+  while (acc >= 1 && n < 500) { gameTick(); acc--; n++; }
+  if (n === 500) acc = 0;
+  draw();
+  if (now - lastUi > 150) { renderStats(); lastUi = now; }
+  requestAnimationFrame(loop);
+}
+
+// ---------- Readouts ----------
+const fmt = v => (v / 100).toFixed(2);
+const sgn = v => `<small class="${v > 0 ? 'up' : v < 0 ? 'dn' : ''}">${v > 0 ? '+' : ''}${fmt(v)}/tick</small>`;
+function renderStats() {
+  const idle = (() => { const w = G.plots.filter(p => p.worked).length; return Math.max(0, G.people - w); })();
+  const mins = G.tick, hh = Math.floor(mins / 60);
+  document.getElementById('clock').textContent = `Tick ${G.tick}. At Idle speed (1 tick a minute) that is ${hh} h ${mins % 60} min of a 24 h game.`;
+  document.getElementById('stats').innerHTML = [
+    ["Food", fmt(G.food) + " " + sgn(rate.f)],
+    ["Materials", fmt(G.mat) + " " + sgn(rate.m)],
+    ["Knowledge", fmt(G.know) + " " + sgn(rate.k)],
+    ["People", `${G.people} <small>of ${housing()} room</small>`],
+    ["Idle workers", String(idle)],
+    ["Growing", G.food <= 0 ? `<small class="dn">starving ${G.starve}/${T.ticksToStarve}</small>` : `${G.grow} <small>of ${T.ticksToGrow} ticks</small>`]
+  ].map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
+}
+function renderLog() {
+  document.getElementById('log').innerHTML = log.length ? log.map(l => `<li class="${l.bad ? 'bad' : ''}"><b>tick ${l.t}</b><span>${l.text}</span></li>`).join('') : '<li><span style="color:var(--mute)">Nothing yet. Build a farm to get going.</span></li>';
+}
+
+// ---------- Tuning ----------
+const tune = document.getElementById('tune');
+tune.innerHTML = GROUPS.map(([g, fs]) => `<fieldset><legend>${g}</legend>${fs.map(([k, l]) => `<label id="l-${k}">${l}<input type="number" step="any" inputmode="decimal" id="t-${k}" value="${T[k]}"></label>`).join('')}</fieldset>`).join('');
+function mark() { for (const k in DEF) document.getElementById('l-' + k).classList.toggle('chg', T[k] !== DEF[k]); }
+function save() { try { localStorage.setItem('empyr-sim-tune-v1', JSON.stringify(T)); } catch (e) {} }
+tune.addEventListener('input', e => { const k = e.target.id.slice(2); const v = parseFloat(e.target.value); if (k in DEF && isFinite(v) && v >= 0) { T[k] = v; mark(); save(); renderStats(); } });
+document.getElementById('defaults').addEventListener('click', () => { T = Object.assign({}, DEF); for (const k in DEF) document.getElementById('t-' + k).value = T[k]; mark(); save(); renderStats(); });
+document.getElementById('copy').addEventListener('click', async () => {
+  const changed = Object.keys(DEF).filter(k => T[k] !== DEF[k]);
+  const lines = ["Empyr sim settings (firmware 0.5.0)", changed.length ? "Changed:" : "No changes from the firmware.", ...changed.map(k => `  ${FW[k]}: ${DEF[k]} -> ${T[k]}`)];
+  const s = lines.join('\n'), out = document.getElementById('out'), btn = document.getElementById('copy');
+  out.value = s; out.hidden = false;
+  try { await navigator.clipboard.writeText(s); btn.textContent = 'Copied'; } catch (e) { out.select(); btn.textContent = 'Select and copy below'; }
+  setTimeout(() => btn.textContent = 'Copy settings', 2000);
+});
+
+mark(); newGame(); renderStats(); draw(); requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>
