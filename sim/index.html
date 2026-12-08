@@ -43,7 +43,7 @@ button,input{font:inherit;color:inherit}
 .btns button:active,.btns button.on{transform:translateY(2px);box-shadow:0 1px 0 #aaa597}
 .hint{margin:0;color:var(--mute);font-size:13px;text-align:center}
 </style>
-<header class="top"><h1>Empyr simulator</h1><p>Simulator <span id="ver">0.8.0</span> · the board runs 0.6.0</p></header>
+<header class="top"><h1>Empyr simulator</h1><p>Simulator <span id="ver">0.9.0</span> · the board runs 0.6.0</p></header>
 <main class="wrap">
 <section>
 <div class="dev">
@@ -60,7 +60,7 @@ button,input{font:inherit;color:inherit}
 <input type="range" id="ppi" min="80" max="220" step="0.5" aria-label="Screen pixels per inch">
 <p id="ppiText"></p>
 </div>
-<p class="hint" style="margin-top:12px">Real size shows the screen at 27.7 mm across, like the 1.54-inch board. Tap a plot to select it, tap again to build. Tap the town center to advance to the next age. Tap the arrows at the top right to change speed. Buttons: L and R move, M builds or shows info. Swipe down from the top edge for the chronicle. In the crawl: tap pauses, drag or L/R scrolls, M goes back to the game. On a keyboard use the arrow keys and Enter.</p>
+<p class="hint" style="margin-top:12px">Real size shows the screen at 27.7 mm across, like the 1.54-inch board. Tap a plot to select it, tap again to build. Tap the town center to advance to the next age. Other maps: swipe across the grid, press L on the first plot or R on the last, or hold M (or press and hold the top row) for the world view. Tap the arrows at the top right to change speed. Buttons: L and R move, M builds or shows info. Swipe down from the top edge for the chronicle. In the crawl: tap pauses, drag or L/R scrolls, M goes back to the game. On a keyboard use the arrow keys and Enter.</p>
 </section>
 <style>
 .side{display:flex;flex-direction:column;gap:16px}
@@ -193,6 +193,31 @@ const btime = k => Math.max(1, [0,0,T.timeHouse,T.timeFarm,T.timeLumber,T.timeLi
 const N = 5, CELLS = 25, GX = 4, GY = 8, PITCH = 15, PX = 3, TOWNP = 12;
 const MAP = [[FOREST,FOREST,GRASS,HILLS,MOUNTAIN],[FOREST,GRASS,GRASS,GRASS,HILLS],[GRASS,GRASS,GRASS,GRASS,GRASS],[RIVER,GRASS,GRASS,GRASS,FOREST],[RIVER,RIVER,GRASS,FOREST,FOREST]];
 
+// ---------- The world: 3 x 3 maps, home in the middle ----------
+const HOME = 4;
+const WILDS = [{n: "HIGH PEAKS", th: "mountain"}, {n: "NORTH HILLS", th: "hills"}, {n: "DEEP FOREST", th: "forest"},
+               {n: "WEST WOODS", th: "forest"}, null, {n: "EAST HILLS", th: "hills"},
+               {n: "RIVER DELTA", th: "river"}, {n: "SOUTH MARSH", th: "river"}, {n: "IRON PEAKS", th: "mountain"}];
+function makeWorld(seed) {
+  let r = seed >>> 0;
+  const rnd = () => (r = (Math.imul(r, 1103515245) + 12345) >>> 0) / 4294967296;
+  return WILDS.map(w => {
+    if (!w) return null;
+    const t = [];
+    for (let k = 0; k < CELLS; k++) {
+      const x = rnd();
+      if (w.th === "forest") t.push(x < .6 ? FOREST : x < .9 ? GRASS : HILLS);
+      else if (w.th === "hills") t.push(x < .5 ? HILLS : x < .8 ? GRASS : MOUNTAIN);
+      else if (w.th === "mountain") t.push(x < .5 ? MOUNTAIN : x < .8 ? HILLS : GRASS);
+      else t.push(k % N === 2 || (((k / N) | 0) === 2 && x < .5) ? RIVER : x < .75 ? GRASS : FOREST);
+    }
+    return {name: w.n, theme: w.th, t};
+  });
+}
+const mapName = i => i === HOME ? "HOME" : G.world[i].name;
+const viewPlots = () => G.view === HOME ? G.plots : G.world[G.view].t.map(t => ({t, b: NONE}));
+let world = null;  // the world view while it's open: {i: highlighted map, hold: opened by holding M}
+
 const cv = document.getElementById('cv'), cx = cv.getContext('2d');
 const INK = '#e9e4d4', BG = '#0e0e0c';
 Object.assign(F, {",":"..... ..... ..... ..... .##.. ..#.. .#...","(":"...#. ..#.. .#... .#... .#... ..#.. ...#.",")":".#... ..#.. ...#. ...#. ...#. ..#.. .#...","?":".###. #...# ....# ...#. ..#.. ..... ..#..",">":".#... ..#.. ...#. ....# ...#. ..#.. .#...","<":"...#. ..#.. .#... #.... .#... ..#.. ...#."});
@@ -257,7 +282,7 @@ const eventList = () => { const out = [], from = Math.max(0, G.eventCount - MAX_
 // ---------- Game ----------
 function newGame() {
   const keep = G && G.speed != null ? G.speed : 2;
-  G = {speed: keep, over: false, age: 0, advancing: null, plots: [], food: h(T.startFood), mat: h(T.startMat), know: 0, people: Math.round(T.startPeople), grow: 0, starve: 0, tick: 0, foodOut: false, fullWarned: false, knowM: 0, events: [], eventCount: 0};
+  G = {speed: keep, over: false, age: 0, advancing: null, view: HOME, world: makeWorld(Math.random() * 4294967296), plots: [], food: h(T.startFood), mat: h(T.startMat), know: 0, people: Math.round(T.startPeople), grow: 0, starve: 0, tick: 0, foodOut: false, fullWarned: false, knowM: 0, events: [], eventCount: 0};
   for (let i = 0; i < CELLS; i++) G.plots.push({t: MAP[(i / N) | 0][i % N], b: NONE, prog: 0, built: false, worked: false});
   G.plots[TOWNP].b = TOWN; G.plots[TOWNP].built = true;
   sel = TOWNP; menu = null; msg = null; rate = {f:0,m:0,k:0};
@@ -349,6 +374,7 @@ function endGame() {
 const canBuild = (k, t) => G.age < AGE_UNLOCK[k] ? false : k === FARM ? t === GRASS || t === RIVER : k === LUMBER ? t === FOREST : k === MINE ? t === HILLS : (k === HOUSE || k === LIBRARY || k === WORKSHOP || k === UNIVERSITY) ? t === GRASS : false;
 // A menu is a title and a list of {label, cost, go}; the last is always CANCEL.
 function openMenuOrInfo() {
+  if (G.view !== HOME) return say("WILDS: NOT YOURS", 1800, BAD);
   const p = G.plots[sel];
   if (p.b !== NONE && p.b !== TOWN) {
     // Any building but the town center can be sold for 90% of its cost; CANCEL is picked first.
@@ -408,7 +434,7 @@ function startAge(to) {
 const SAVE_KEY = 'empyr-sim-save-v2';
 function saveGame() { try { localStorage.setItem(SAVE_KEY, JSON.stringify({savedAt: Date.now(), G})); } catch (e) {} }
 function loadGame() {
-  try { const s = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null'); if (s && s.G && s.G.plots && s.G.plots.length === CELLS) { G = s.G; if (G.age == null) { G.age = 0; G.advancing = null; } if (G.speed == null) G.speed = 2; if (G.over == null) G.over = false; sel = TOWNP; return s.savedAt; } } catch (e) {}
+  try { const s = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null'); if (s && s.G && s.G.plots && s.G.plots.length === CELLS) { G = s.G; if (G.age == null) { G.age = 0; G.advancing = null; } if (G.speed == null) G.speed = 2; if (G.over == null) G.over = false; if (!G.world) { G.world = makeWorld(Math.random() * 4294967296); G.view = HOME; } sel = TOWNP; return s.savedAt; } } catch (e) {}
   return 0;
 }
 let report = null;
@@ -521,6 +547,29 @@ function drawCrawl() {
   cx.putImageData(img, 0, 0);
 }
 
+// Moves the view one map over. Returns false at the edge of the world.
+function goMap(dc, dr) {
+  const c = G.view % 3 + dc, r = ((G.view / 3) | 0) + dr;
+  if (c < 0 || c > 2 || r < 0 || r > 2) { say("EDGE OF THE WORLD", 1500, BAD); return false; }
+  setView(r * 3 + c);
+  return true;
+}
+function setView(i) {
+  G.view = i; menu = null;
+  say(mapName(i), 1500);
+}
+function openWorld(hold) {
+  if (cr.open || menu || G.over || world) return;
+  world = {i: G.view, hold};
+  draw();
+}
+function closeWorld(go) {
+  if (!world) return;
+  const i = world.i;
+  world = null;
+  if (go && i !== G.view) setView(i);
+  draw();
+}
 function press(b) {
   if (wake()) return draw();
   if (G.over && !cr.open) { if (b === 'M') startOver(); return draw(); }
@@ -528,14 +577,19 @@ function press(b) {
     if (b === 'L') { cr.paused = true; crScroll(-3 * CR.lineH); }
     if (b === 'R') { cr.paused = true; crScroll(3 * CR.lineH); }
     if (b === 'M') closeCrawl();
+  } else if (world) {
+    if (b === 'L') world.i = (world.i + 8) % 9;
+    if (b === 'R') world.i = (world.i + 1) % 9;
+    if (b === 'M') closeWorld(true);
   } else if (menu) {
     const n = menu.items.length;
     if (b === 'L') menu.i = (menu.i + n - 1) % n;
     if (b === 'R') menu.i = (menu.i + 1) % n;
     if (b === 'M') confirmMenu();
   } else {
-    if (b === 'L') sel = (sel + CELLS - 1) % CELLS;
-    if (b === 'R') sel = (sel + 1) % CELLS;
+    // L from the first plot goes to the map to the west, R from the last goes east.
+    if (b === 'L') { if (sel === 0 && goMap(-1, 0)) sel = N - 1; else sel = (sel + CELLS - 1) % CELLS; }
+    if (b === 'R') { if (sel === CELLS - 1 && goMap(1, 0)) sel = CELLS - N; else sel = (sel + 1) % CELLS; }
     if (b === 'M') openMenuOrInfo();
   }
   draw();
@@ -543,6 +597,11 @@ function press(b) {
 const menuTop = () => Math.min(80, Math.round((240 - (36 + menu.items.length * 24)) / 2));
 function tap(x, y) {
   if (G.over) { if (y >= 200) startOver(); return draw(); }
+  if (world) {
+    const c = Math.floor((x - 6) / 78), r = Math.floor((y - 24) / 72);
+    if (c >= 0 && c < 3 && r >= 0 && r < 3) { world.i = r * 3 + c; closeWorld(true); } else closeWorld(false);
+    return;
+  }
   if (menu) {
     const top = menuTop() + 28;
     if (x >= 12 && x < 228 && y >= top && y < top + menu.items.length * 24) { menu.i = ((y - top) / 24) | 0; confirmMenu(); }
@@ -552,7 +611,7 @@ function tap(x, y) {
     const col = Math.min(N - 1, ((x - GX * PX) / (PITCH * PX)) | 0), row = Math.min(N - 1, ((y - GY * PX) / (PITCH * PX)) | 0);
     const i = row * N + col;
     if (i === sel) openMenuOrInfo();
-    else { sel = i; const p = G.plots[i]; say(p.b === NONE ? TNAME[p.t] : BNAME[p.b]); }
+    else { sel = i; const p = viewPlots()[i]; say(p.b === NONE ? TNAME[p.t] : BNAME[p.b]); }
   }
   draw();
 }
@@ -579,14 +638,36 @@ function drawEnd() {
   ctext(G.newBest ? "NEW BEST!" : "BEST " + getBest(), 190, G.newBest ? GOOD : DIMC);
   ctext("M: NEW GAME", 214, INK);
 }
+// The world view: all 9 maps as small pictures, 1 screen pixel per art pixel.
+function mini(rows, sx, sy) {
+  rows.forEach((r, y) => { for (let x = 0; x < r.length; x++) if (r[x] === '#') cx.fillRect(sx + x, sy + y, 1, 1); });
+}
+function drawWorld() {
+  rect(0, 0, 240, 240, BG);
+  text(mapName(world.i), 12, 3, INK);
+  for (let i = 0; i < 9; i++) {
+    const x = 6 + (i % 3) * 78, y = 24 + ((i / 3) | 0) * 72;
+    const plots = i === HOME ? G.plots : G.world[i].t.map(t => ({t, b: NONE}));
+    cx.fillStyle = i === HOME ? INK : DIMC;
+    plots.forEach((p, k) => mini(p.b === NONE ? S[TSPR[p.t]] : S[sprite(p.b)], x + 6 + (k % N) * 12, y + 4 + ((k / N) | 0) * 12));
+    cx.lineWidth = i === world.i ? 2 : 1;
+    cx.strokeStyle = i === world.i ? '#ffd23f' : i === G.view ? INK : '#34322c';
+    cx.strokeRect(x + 1, y + 1, 70, 66);
+  }
+}
 function draw() {
   cv.style.filter = screenOff ? 'brightness(0)' : dim ? 'brightness(0.3)' : '';
   if (cr.open) return drawCrawl();
   if (G.over) return drawEnd();
+  if (world) return drawWorld();
   rect(0, 0, 240, 240, BG);
   cx.fillStyle = INK;
   if (msg && performance.now() < msg.until) text(msg.text, 12, 3, msg.color);
-  else {
+  else if (G.view !== HOME) {
+    text(mapName(G.view), 12, 3, INK);
+    cx.fillStyle = current < G.speed ? DIMC : INK;
+    blit(SPEED_ICON[current], 73, 1);
+  } else {
     msg = null; cx.fillStyle = INK;
     blit(I.food, 2, 1); num(G.food / 100, 8, 1);
     blit(I.mat, 21, 1); num(G.mat / 100, 27, 1);
@@ -597,7 +678,7 @@ function draw() {
   }
   cx.fillStyle = INK;
   for (let x = 4; x < 76; x += 2) rect(x * PX, 7 * PX, PX, PX, INK);
-  G.plots.forEach((p, i) => {
+  viewPlots().forEach((p, i) => {
     const ox = GX + (i % N) * PITCH, oy = GY + ((i / N) | 0) * PITCH;
     cx.fillStyle = INK;
     if (p.b === NONE) blit(S[TSPR[p.t]], ox, oy);
@@ -626,36 +707,66 @@ function draw() {
 // ---------- Inputs ----------
 let ptr = null;
 const pos = e => { const r = cv.getBoundingClientRect(); return {x: ((e.clientX - r.left) * 240 / r.width) | 0, y: ((e.clientY - r.top) * 240 / r.height) | 0}; };
+// Taps act when the finger lifts, so a swipe never builds by accident.
 cv.addEventListener('pointerdown', e => {
   try { cv.setPointerCapture(e.pointerId); } catch (_) {}
   const p = pos(e);
   if (wake()) { ptr = {swallow: true}; return draw(); }
-  ptr = {sx: p.x, sy: p.y, ly: p.y, moved: false, swiped: false};
-  if (!cr.open) tap(p.x, p.y);
+  ptr = {sx: p.x, sy: p.y, ly: p.y, moved: false, swiped: false, long: null};
+  // Press and hold the top row: the world view.
+  if (!cr.open && p.y < GY * PX) ptr.long = setTimeout(() => { if (ptr && !ptr.moved) { ptr.longDone = true; openWorld(false); } }, 500);
 });
 cv.addEventListener('pointermove', e => {
   if (!ptr || ptr.swallow) return;
-  const p = pos(e);
-  if (Math.abs(p.y - ptr.sy) > 8) ptr.moved = true;
+  const p = pos(e), dx = p.x - ptr.sx, dy0 = p.y - ptr.sy;
+  if (Math.abs(dy0) > 8 || Math.abs(dx) > 8) ptr.moved = true;
   const dy = p.y - ptr.ly; ptr.ly = p.y;
-  if (cr.open) { if (ptr.moved && dy && !ptr.swiped) { cr.paused = true; crScroll(-dy * 0.6); } }
-  else if (!menu && !G.over && !ptr.swiped && ptr.sy < GY * PX && p.y - ptr.sy > 40) { ptr.swiped = true; openCrawl(true); }
+  if (cr.open) { if (ptr.moved && dy && !ptr.swiped) { cr.paused = true; crScroll(-dy * 0.6); } return; }
+  if (menu || G.over || world || ptr.swiped) return;
+  if (ptr.sy < GY * PX) { if (dy0 > 40) { ptr.swiped = true; openCrawl(true); } return; }
+  // Swipe across the grid: the next map slides in, as if you dragged the world.
+  if (Math.max(Math.abs(dx), Math.abs(dy0)) > 40) {
+    ptr.swiped = true;
+    if (Math.abs(dx) > Math.abs(dy0)) goMap(dx < 0 ? 1 : -1, 0); else goMap(0, dy0 < 0 ? 1 : -1);
+    draw();
+  }
 });
-const up = () => {
-  if (ptr && !ptr.swallow && !ptr.moved && !ptr.swiped) {
+const up = e => {
+  if (ptr && ptr.long) clearTimeout(ptr.long);
+  if (ptr && !ptr.swallow && !ptr.moved && !ptr.swiped && !ptr.longDone) {
     if (cr.open) cr.paused = !cr.paused;
-    else if (!menu && !G.over && ptr.sy < GY * PX && ptr.sx >= 200) cycleSpeed();
+    else if (!menu && !world && !G.over && ptr.sy < GY * PX) { if (ptr.sx >= 200) cycleSpeed(); }
+    else tap(ptr.sx, ptr.sy);
   }
   ptr = null;
 };
 cv.addEventListener('pointerup', up);
-cv.addEventListener('pointercancel', () => { ptr = null; });
-for (const b of ['L','M','R']) document.getElementById('b' + b).addEventListener('click', () => press(b));
+cv.addEventListener('pointercancel', () => { if (ptr && ptr.long) clearTimeout(ptr.long); ptr = null; });
+for (const b of ['L','R']) document.getElementById('b' + b).addEventListener('click', () => press(b));
+// M: a short press is a press; holding it opens the world view, and letting go jumps to the picked map.
+let mTimer = null, mHeld = false;
+const mDown = () => {
+  if (mTimer || mHeld) return;
+  mTimer = setTimeout(() => { mTimer = null; mHeld = true; if (!wake()) openWorld(true); draw(); }, 450);
+};
+const mUp = () => {
+  if (mTimer) { clearTimeout(mTimer); mTimer = null; press('M'); }
+  else if (mHeld) { mHeld = false; if (world && world.hold) closeWorld(true); }
+};
+const bM = document.getElementById('bM');
+bM.addEventListener('pointerdown', e => { try { bM.setPointerCapture(e.pointerId); } catch (_) {} mDown(); });
+bM.addEventListener('pointerup', mUp);
+bM.addEventListener('pointercancel', () => { if (mTimer) clearTimeout(mTimer); mTimer = null; mHeld = false; });
 addEventListener('keydown', e => {
   if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
   const b = {ArrowLeft:'L',ArrowRight:'R',Enter:'M'}[e.key];
-  if (b) { e.preventDefault(); press(b); const el = document.getElementById('b' + b); el.classList.add('on'); setTimeout(() => el.classList.remove('on'), 120); }
+  if (!b) return;
+  e.preventDefault();
+  if (b === 'M') { if (!e.repeat) mDown(); }
+  else press(b);
+  const el = document.getElementById('b' + b); el.classList.add('on'); setTimeout(() => el.classList.remove('on'), 120);
 });
+addEventListener('keyup', e => { if (e.key === 'Enter' && !(e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) mUp(); });
 
 // ---------- Speed and loop ----------
 // The game's own speed (Idle, Watching, Engaged) is G.speed; "current" is what
@@ -758,7 +869,7 @@ tune.addEventListener('input', e => { const k = e.target.id.slice(2); const v = 
 document.getElementById('defaults').addEventListener('click', () => { T = Object.assign({}, DEF); for (const k in DEF) document.getElementById('t-' + k).value = T[k]; mark(); save(); renderStats(); });
 document.getElementById('copy').addEventListener('click', async () => {
   const changed = Object.keys(DEF).filter(k => T[k] !== DEF[k]);
-  const lines = ["Empyr sim settings (simulator 0.8.0)", changed.length ? "Changed:" : "No changes from the firmware.", ...changed.map(k => `  ${FW[k]}: ${DEF[k]} -> ${T[k]}`)];
+  const lines = ["Empyr sim settings (simulator 0.9.0)", changed.length ? "Changed:" : "No changes from the firmware.", ...changed.map(k => `  ${FW[k]}: ${DEF[k]} -> ${T[k]}`)];
   const s = lines.join('\n'), out = document.getElementById('out'), btn = document.getElementById('copy');
   out.value = s; out.hidden = false;
   try { await navigator.clipboard.writeText(s); btn.textContent = 'Copied'; } catch (e) { out.select(); btn.textContent = 'Select and copy below'; }
