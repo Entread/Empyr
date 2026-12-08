@@ -117,6 +117,15 @@ const char *DIGITS[10][5] = {
 int selected = 3 * 6 + 4;        // plot index 0..35 (row * 6 + col)
 unsigned long messageUntil = 0;  // when a status-bar message expires
 
+// Buttons pull their pin LOW when pressed. (Declared up here so Arduino
+// knows the Button type before any function uses it.)
+struct Button {
+  int pin;
+  bool wasDown;
+  unsigned long changedAt;
+};
+Button buttons[3] = {{PIN_BTN_BOOT, false, 0}, {PIN_BTN_PWR, false, 0}, {PIN_BTN_PLUS, false, 0}};
+
 // Draw a sprite: each run of '#' in a row becomes one filled rectangle.
 void blit(const char *const rows[], int height, int ox, int oy) {
   for (int y = 0; y < height; y++) {
@@ -185,13 +194,6 @@ void drawEverything() {
 }
 
 // ---------- Buttons ----------
-struct Button {
-  int pin;
-  bool wasDown;
-  unsigned long changedAt;
-};
-Button buttons[3] = {{PIN_BTN_BOOT, false, 0}, {PIN_BTN_PWR, false, 0}, {PIN_BTN_PLUS, false, 0}};
-
 // Returns true once per press (buttons pull the pin LOW).
 bool pressed(Button &b) {
   bool down = digitalRead(b.pin) == LOW;
