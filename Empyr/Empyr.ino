@@ -39,7 +39,7 @@
 #include <HTTPUpdate.h>
 #include "sprites.h"
 
-#define EMPYR_VERSION "0.4.1"
+#define EMPYR_VERSION "0.5.0"
 
 // ---------- Board pins ----------
 #define PIN_LCD_DC    45
@@ -69,11 +69,15 @@ const uint16_t INK = 0xEF3A;  // #e9e4d4, off-white
 const uint16_t BG  = 0x0861;  // #0e0e0c, near black
 const int PX = 3;             // one art pixel = 3 x 3 screen pixels
 
-// Layout in art pixels: an 8-pixel status bar, then a 6 x 6 grid of
-// 12 x 12 plots starting 4 pixels in from the left.
+// Layout in art pixels: an 8-pixel status bar, then a 5 x 5 grid of
+// 12 x 12 plots with a 3-pixel gap between them (15 from one plot to the next).
 const int GRID_X = 4;
 const int GRID_Y = 8;
 const int PLOT = 12;
+const int PITCH = 15;
+const int GRID_N = 5;
+const int CELLS = GRID_N * GRID_N;
+const int TOWN_PLOT = 2 * GRID_N + 2;  // middle of the grid
 
 // ---------- Game rules ----------
 // Everything below is in hundredths, so 50 means 0.5 per tick.
@@ -99,13 +103,12 @@ const int TICKS_TO_GROW = 15;
 const int TICKS_TO_STARVE = 20;
 const int BASE_HOUSING = 5, HOUSING_PER_HOUSE = 4;
 
-const uint8_t START_TERRAIN[6][6] = {
-  {T_FOREST, T_FOREST, T_GRASS, T_HILLS, T_HILLS, T_MOUNTAIN},
-  {T_FOREST, T_FOREST, T_GRASS, T_GRASS, T_HILLS, T_MOUNTAIN},
-  {T_GRASS,  T_GRASS,  T_GRASS, T_GRASS, T_GRASS, T_HILLS},
-  {T_RIVER,  T_GRASS,  T_GRASS, T_GRASS, T_GRASS, T_GRASS},
-  {T_RIVER,  T_GRASS,  T_GRASS, T_GRASS, T_FOREST, T_FOREST},
-  {T_RIVER,  T_RIVER,  T_GRASS, T_GRASS, T_FOREST, T_GRASS},
+const uint8_t START_TERRAIN[GRID_N][GRID_N] = {
+  {T_FOREST, T_FOREST, T_GRASS, T_HILLS, T_MOUNTAIN},
+  {T_FOREST, T_GRASS,  T_GRASS, T_GRASS, T_HILLS},
+  {T_GRASS,  T_GRASS,  T_GRASS, T_GRASS, T_GRASS},
+  {T_RIVER,  T_GRASS,  T_GRASS, T_GRASS, T_FOREST},
+  {T_RIVER,  T_RIVER,  T_GRASS, T_FOREST, T_FOREST},
 };
 
 // ---------- Game state ----------
@@ -117,7 +120,7 @@ struct Plot {
   bool worked;        // has a worker this tick
 };
 
-Plot plots[36];
+Plot plots[CELLS];
 long food, materials, knowledge;  // hundredths
 int people;
 int growCounter = 0, starveCounter = 0;
@@ -125,7 +128,7 @@ unsigned long lastTick = 0;
 unsigned long tickCount = 0;
 
 // ---------- Screen state ----------
-int selected = 2 * 6 + 2;         // plot index 0..35 (row * 6 + col)
+int selected = TOWN_PLOT;         // plot index (row * GRID_N + col)
 unsigned long messageUntil = 0;   // when a status-bar message expires
 
 // Build menu
@@ -218,8 +221,8 @@ bool needsWorker(int kind) {
 void drawPlot(int index) {
   if (menuOpen) return;  // the menu covers the map
   Plot &p = plots[index];
-  int ox = GRID_X + (index % 6) * PLOT;
-  int oy = GRID_Y + (index / 6) * PLOT;
+  int ox = GRID_X + (index % GRID_N) * PITCH;
+  int oy = GRID_Y + (index / GRID_N) * PITCH;
   gfx->fillRect(ox * PX, oy * PX, PLOT * PX, PLOT * PX, BG);
   if (p.building == B_NONE) {
     blit(terrainSprite(p.terrain), 12, ox, oy);
@@ -245,16 +248,16 @@ void drawEverything() {
   gfx->fillScreen(BG);
   drawStatusBar();
   for (int x = 4; x < 76; x += 2) gfx->fillRect(x * PX, 7 * PX, PX, PX, INK);  // dotted line
-  for (int i = 0; i < 36; i++) drawPlot(i);
+  for (int i = 0; i < CELLS; i++) drawPlot(i);
 }
 
 // ---------- Game ----------
 void newGame() {
-  for (int i = 0; i < 36; i++) {
-    plots[i] = {START_TERRAIN[i / 6][i % 6], B_NONE, 0, false, false};
+  for (int i = 0; i < CELLS; i++) {
+    plots[i] = {START_TERRAIN[i / GRID_N][i % GRID_N], B_NONE, 0, false, false};
   }
-  plots[2 * 6 + 2].building = B_TOWN;
-  plots[2 * 6 + 2].built = true;
+  plots[TOWN_PLOT].building = B_TOWN;
+  plots[TOWN_PLOT].built = true;
   food = 2000;
   materials = 1500;
   knowledge = 0;
@@ -296,15 +299,15 @@ int assignWorkers() {
 
 void gameTick() {
   tickCount++;
-  bool wasWorked[36];
-  for (int i = 0; i < 36; i++) wasWorked[i] = plots[i].worked;
+  bool wasWorked[CELLS];
+  for (int i = 0; i < CELLS; i++) wasWorked[i] = plots[i].worked;
   assignWorkers();
 
   food += TOWN_FOOD;
   materials += TOWN_MATERIALS;
   knowledge += TOWN_KNOWLEDGE;
 
-  for (int i = 0; i < 36; i++) {
+  for (int i = 0; i < CELLS; i++) {
     Plot &p = plots[i];
     if (!p.worked) continue;
     if (!p.built) {
@@ -322,7 +325,7 @@ void gameTick() {
     if (p.building == B_LUMBER) materials += MATERIALS_PER_CAMP;
     if (p.building == B_LIBRARY) knowledge += KNOWLEDGE_PER_LIBRARY;
   }
-  for (int i = 0; i < 36; i++) {
+  for (int i = 0; i < CELLS; i++) {
     if (plots[i].worked != wasWorked[i]) drawPlot(i);
   }
 
@@ -753,13 +756,15 @@ void setup() {
   lastTick = millis();
 }
 
-// Which plot is under a touch point, or -1.
+// Which plot is under a touch point, or -1. A tap in the gap counts
+// for the plot to its left or above, so every spot on the grid hits a plot.
 int plotAt(int tx, int ty) {
   if (tx < GRID_X * PX || ty < GRID_Y * PX) return -1;
-  int col = (tx - GRID_X * PX) / (PLOT * PX);
-  int row = (ty - GRID_Y * PX) / (PLOT * PX);
-  if (col < 0 || col > 5 || row < 0 || row > 5) return -1;
-  return row * 6 + col;
+  int col = (tx - GRID_X * PX) / (PITCH * PX);
+  int row = (ty - GRID_Y * PX) / (PITCH * PX);
+  if (col >= GRID_N) col = GRID_N - 1;
+  if (row >= GRID_N) row = GRID_N - 1;
+  return row * GRID_N + col;
 }
 
 void loop() {
@@ -804,8 +809,8 @@ void loop() {
       }
     }
   } else {
-    if (left) selectPlot((selected + 35) % 36);
-    if (right) selectPlot((selected + 1) % 36);
+    if (left) selectPlot((selected + CELLS - 1) % CELLS);
+    if (right) selectPlot((selected + 1) % CELLS);
     if (middle) openMenuOrInfo();
     if (newTouch) {
       int index = plotAt(tx, ty);
