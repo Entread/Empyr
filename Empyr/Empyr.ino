@@ -50,7 +50,7 @@
 #include "sprites.h"
 #include "crawl_font.h"
 
-#define EMPYR_VERSION "0.6.0"
+#define EMPYR_VERSION "0.8.0"
 
 // ---------- Board pins ----------
 #define PIN_LCD_DC    45
@@ -79,8 +79,10 @@ Arduino_GFX *gfx = new Arduino_ST7789(bus, PIN_LCD_RST, 0 /* rotation */, true /
 const uint16_t INK = 0xEF3A;  // #e9e4d4, off-white
 const uint16_t BG  = 0x0861;  // #0e0e0c, near black
 const uint16_t SEL = 0xFE87;  // #ffd23f, yellow for the selected plot
-const uint16_t GOOD_INK = 0xF5C7; // #f0b93a, good news
-const uint16_t BAD_INK  = 0xFC2E; // #ff8577, bad news
+const uint16_t GOOD_INK = 0x7E91; // #7fd18b, green: good news
+const uint16_t BAD_INK  = 0xFE87; // #ffd23f, yellow: problems and bad news
+const uint16_t GOLD_INK = 0xF5C7; // #f0b93a, the score and the crawl's pause sign
+const uint16_t DIM_INK  = 0x8C2F; // #8a867a, gray
 const int PX = 3;             // one art pixel = 3 x 3 screen pixels
 
 // Layout in art pixels: an 8-pixel status bar, then a 5 x 5 grid of
@@ -96,19 +98,36 @@ const int TOWN_PLOT = 2 * GRID_N + 2;  // middle of the grid
 // ---------- Game rules ----------
 // Everything below is in hundredths, so 50 means 0.5 per tick.
 enum Terrain { T_GRASS, T_RIVER, T_FOREST, T_HILLS, T_MOUNTAIN };
-enum Building { B_NONE, B_TOWN, B_HOUSE, B_FARM, B_LUMBER, B_LIBRARY };
+enum Building { B_NONE, B_TOWN, B_HOUSE, B_FARM, B_LUMBER, B_LIBRARY, B_MINE, B_WORKSHOP, B_UNIVERSITY };
 
 const char *TERRAIN_NAMES[] = {"GRASSLAND", "RIVER", "FOREST", "HILLS", "MOUNTAIN"};
-const char *BUILDING_NAMES[] = {"", "TOWN CENTER", "HOUSE", "FARM", "LUMBER CAMP", "LIBRARY"};
-const char *BUILDING_SHORT[] = {"", "TOWN", "HOUSE", "FARM", "CAMP", "LIBRARY"};
-const int BUILD_COST[] = {0, 0, 15, 10, 8, 25};       // materials
-const int BUILD_TICKS[] = {0, 0, 12, 8, 8, 16};       // ticks with a worker on it
+const char *BUILDING_NAMES[] = {"", "TOWN CENTER", "HOUSE", "FARM", "LUMBER CAMP", "LIBRARY", "MINE", "WORKSHOP", "UNIVERSITY"};
+const char *BUILDING_SHORT[] = {"", "TOWN", "HOUSE", "FARM", "CAMP", "LIBRARY", "MINE", "WORKSHOP", "UNIVERSITY"};
+const int BUILD_COST[] = {0, 0, 15, 10, 8, 25, 15, 30, 45};    // materials
+const int BUILD_TICKS[] = {0, 0, 12, 8, 8, 16, 10, 14, 20};    // ticks with a worker on it
+const int AGE_UNLOCK[] = {0, 0, 0, 0, 0, 0, 1, 2, 3};          // the age each building needs
 
-const unsigned long TICK_MS = 1000;   // one tick per second for now
+// Ages: Stone, Bronze, Iron, Medieval.
+const char *AGE_NAMES[] = {"STONE", "BRONZE", "IRON", "MEDIEVAL"};
+const int AGE_COST[] = {0, 50, 120, 220};  // knowledge to start each age
+const int AGE_TICKS = 20;                  // ticks an age change takes
+const int AGE_BONUS = 25;                  // % more output per age
+const int ROOM_PER_AGE = 1;                // extra room per house per age
+const int WORKSHOP_BOOST = 50;             // % faster building per working workshop
+
+// Pace. A game is 1,440 ticks.
+const uint32_t GAME_LENGTH = 1440;
+const char *SPEED_NAMES[] = {"IDLE", "WATCHING", "ENGAGED"};
+const unsigned long SPEED_MS[] = {60000, 6000, 500};  // one tick every...
+const unsigned long SLOW_AFTER_MS = 2 * 60000UL;      // no input this long: Engaged slows to Watching
+const unsigned long IDLE_AFTER_MS = 10 * 60000UL;     // then this much longer: Idle, screen dims
+
 const long FOOD_PER_FARM = 50;        // on grassland
 const long FOOD_PER_RIVER_FARM = 80;
 const long MATERIALS_PER_CAMP = 20;
+const long MATERIALS_PER_MINE = 30;
 const long KNOWLEDGE_PER_LIBRARY = 20;
+const long KNOWLEDGE_PER_UNIVERSITY = 50;
 const long TOWN_FOOD = 10, TOWN_MATERIALS = 5, TOWN_KNOWLEDGE = 5;
 const long FOOD_EATEN_PER_PERSON = 10;
 const long FOOD_TO_GROW = 2000;       // need 20 food stored to grow
@@ -129,7 +148,7 @@ const uint8_t START_TERRAIN[GRID_N][GRID_N] = {
 struct Plot {
   uint8_t terrain;
   uint8_t building;
-  uint8_t progress;   // construction ticks done
+  uint16_t progress;  // construction done, in hundredths of a tick
   bool built;
   bool worked;        // has a worker this tick
 };
@@ -144,13 +163,21 @@ bool foodOut = false;         // the food stores are empty (told once)
 bool fullWarned = false;      // "town is full" told once until there's room again
 uint16_t knowMilestone = 0;   // knowledge milestones reached (every 25)
 bool quiet = false;           // true while catching up on time away: no drawing
+uint8_t age = 0;              // 0 Stone, 1 Bronze, 2 Iron, 3 Medieval
+uint8_t advancingTo = 0;      // the age being started, or 0
+uint16_t ageProgress = 0;
+bool gameOver = false, newBest = false;
+uint8_t speedChoice = 2;      // the speed the player picked
+uint8_t curSpeed = 2;         // the speed now, after slowing down on its own
+bool dimmed = false;
+unsigned long lastInput = 0;
 
 const uint32_t MAX_CATCHUP = 1440;  // ticks played for time away (24 h at 1 a minute)
 
 // ---------- Chronicle ----------
 // Everything worth telling the player is an event. The last 40 are kept
 // in a ring and saved with the game.
-enum EventKind { EV_NEWGAME, EV_AWAY, EV_BUILT, EV_GREW, EV_STARVED, EV_FOOD_OUT, EV_FULL, EV_KNOWLEDGE };
+enum EventKind { EV_NEWGAME, EV_AWAY, EV_BUILT, EV_GREW, EV_STARVED, EV_FOOD_OUT, EV_FULL, EV_KNOWLEDGE, EV_END, EV_AGE };
 struct Event {
   uint32_t tick;
   uint8_t kind;
@@ -173,7 +200,7 @@ Report report;
 
 // The saved game.
 const uint32_t SAVE_MAGIC = 0x454D5031;  // "EMP1"
-const uint16_t SAVE_VERSION = 1;
+const uint16_t SAVE_VERSION = 2;
 struct SaveData {
   uint32_t magic;
   uint16_t version, cells;
@@ -183,6 +210,8 @@ struct SaveData {
   int16_t people, growCounter, starveCounter;
   uint8_t foodOut, fullWarned;
   uint16_t knowMilestone;
+  uint8_t age, advancingTo, gameOver, speedChoice;
+  uint16_t ageProgress;
   uint32_t eventCount;
   Plot plots[CELLS];
   Event events[MAX_EVENTS];
@@ -190,18 +219,31 @@ struct SaveData {
 SaveData saveData;
 uint32_t loadedSavedAt = 0;
 void saveGame();  // further down, after the Wi-Fi settings store
+void saveBest();
+uint32_t bestScore = 0;
 
 // ---------- Screen state ----------
 int selected = TOWN_PLOT;         // plot index (row * GRID_N + col)
 unsigned long messageUntil = 0;   // when a status-bar message expires
 bool crawlOpen = false;           // the story crawl fills the screen
 
-// Build menu
+// Menus: a title and up to 8 rows. Each row is an action and its argument.
+enum MenuAction { ACT_CANCEL, ACT_BUILD, ACT_AGE, ACT_NEWGAME, ACT_YES_NEWGAME };
+struct MenuItem {
+  uint8_t act;
+  uint8_t arg;  // building kind, age, or 1 for a "NO" cancel
+};
 bool menuOpen = false;
-int menuItems[5];   // building kinds, -1 = cancel
+const char *menuTitle = "";
+MenuItem menuItems[8];
 int menuCount = 0;
 int menuIndex = 0;
-const int MENU_X = 12, MENU_Y = 84, MENU_W = 216, MENU_ROW = 24;
+const int MENU_X = 12, MENU_W = 216, MENU_ROW = 24;
+
+// End-of-game score, part by part. (Up here so Arduino knows the type early.)
+struct Score {
+  int people, buildings, buildingPts, knowledge, stores, storePts, total;
+};
 
 // Buttons pull their pin LOW when pressed. (Declared up here so Arduino
 // knows the Button type before any function uses it.)
@@ -242,16 +284,18 @@ void drawNumber(long value, int ox, int oy) {
 }
 
 void drawStatusBar() {
-  if (quiet || crawlOpen) return;
+  if (quiet || crawlOpen || gameOver) return;
   gfx->fillRect(0, 0, 240, 7 * PX, BG);
-  blit(I_FOOD, 5, 4, 1);       drawNumber(food / 100, 10, 1);
-  blit(I_MATERIALS, 5, 23, 1); drawNumber(materials / 100, 29, 1);
-  blit(I_KNOWLEDGE, 5, 42, 1); drawNumber(knowledge / 100, 48, 1);
-  blit(I_PEOPLE, 5, 61, 1);    drawNumber(people, 67, 1);
+  blit(I_FOOD, 5, 2, 1);       drawNumber(food / 100, 8, 1);
+  blit(I_MATERIALS, 5, 21, 1); drawNumber(materials / 100, 27, 1);
+  blit(I_KNOWLEDGE, 5, 40, 1); drawNumber(knowledge / 100, 46, 1);
+  blit(I_PEOPLE, 5, 59, 1);    drawNumber(people, 65, 1);
+  // Speed: gray while the game has slowed itself down. Tap it to change.
+  blit(I_SPEED[curSpeed], 5, 73, 1, curSpeed < speedChoice ? DIM_INK : INK);
 }
 
 void showMessage(const char *text, unsigned long ms = 1500, uint16_t color = INK) {
-  if (quiet || crawlOpen) return;
+  if (quiet || crawlOpen || gameOver) return;
   gfx->fillRect(0, 0, 240, 7 * PX, BG);
   gfx->setTextSize(2);
   gfx->setTextColor(color);
@@ -262,8 +306,11 @@ void showMessage(const char *text, unsigned long ms = 1500, uint16_t color = INK
 
 const char *const *buildingSprite(int kind) {
   switch (kind) {
-    case B_TOWN: return S_TOWN;
-    case B_HOUSE: return S_HOUSE;
+    case B_TOWN: return S_TOWN_AGE[age];
+    case B_HOUSE: return S_HOUSE_AGE[age];
+    case B_MINE: return S_MINE;
+    case B_WORKSHOP: return S_WORKSHOP;
+    case B_UNIVERSITY: return S_UNIVERSITY;
     case B_FARM: return S_FARM;
     case B_LUMBER: return S_LUMBER;
     case B_LIBRARY: return S_LIBRARY;
@@ -282,11 +329,11 @@ const char *const *terrainSprite(int terrain) {
 }
 
 bool needsWorker(int kind) {
-  return kind == B_FARM || kind == B_LUMBER || kind == B_LIBRARY;
+  return kind == B_FARM || kind == B_LUMBER || kind == B_LIBRARY || kind == B_MINE || kind == B_WORKSHOP || kind == B_UNIVERSITY;
 }
 
 void drawPlot(int index) {
-  if (menuOpen || quiet || crawlOpen) return;  // the menu or the crawl covers the map
+  if (menuOpen || quiet || crawlOpen || gameOver) return;  // something covers the map
   Plot &p = plots[index];
   int ox = GRID_X + (index % GRID_N) * PITCH;
   int oy = GRID_Y + (index / GRID_N) * PITCH;
@@ -295,11 +342,15 @@ void drawPlot(int index) {
     blit(terrainSprite(p.terrain), 12, ox, oy);
   } else if (!p.built) {
     blit(S_SCAFFOLD, 12, ox, oy);
-    int done = p.progress * 10 / BUILD_TICKS[p.building];  // 0..10 art pixels
+    int done = p.progress / 10 / BUILD_TICKS[p.building];  // 0..10 art pixels
+    if (done > 10) done = 10;
     gfx->fillRect((ox + 1) * PX, (oy + 11) * PX, done * PX, PX, INK);
   } else {
     blit(buildingSprite(p.building), 12, ox, oy);
     if (needsWorker(p.building) && !p.worked) blit(S_IDLE, 12, ox, oy);
+    if (p.building == B_TOWN && advancingTo) {  // green bar while the age changes
+      gfx->fillRect((ox + 1) * PX, (oy + 11) * PX, ageProgress * 10 / AGE_TICKS * PX, PX, GOOD_INK);
+    }
   }
   if (index == selected) blit(S_BRACKET, 12, ox, oy, SEL);
 }
@@ -311,7 +362,65 @@ void selectPlot(int index) {
   drawPlot(selected);
 }
 
+// Text in the board's built-in font, centred. Size 2 letters are 12 pixels apart.
+void centerText(const char *text, int y, uint16_t color, int size = 2) {
+  gfx->setTextSize(size);
+  gfx->setTextColor(color);
+  gfx->setCursor((240 - (int)strlen(text) * 6 * size + size) / 2, y);
+  gfx->print(text);
+}
+
+// ---------- Score ----------
+Score score() {
+  Score s;
+  s.buildings = 0;
+  for (auto &p : plots) {
+    if (p.built && p.building != B_NONE && p.building != B_TOWN) s.buildings++;
+  }
+  s.people = people * 10;
+  s.buildingPts = s.buildings * 5;
+  s.knowledge = knowledge / 100;
+  s.stores = food / 100 + materials / 100;
+  s.storePts = s.stores / 10;
+  s.total = s.people + s.buildingPts + s.knowledge + s.storePts;
+  return s;
+}
+
+void drawEnd() {
+  gfx->fillScreen(BG);
+  Score s = score();
+  char text[24];
+  centerText("THE DAY IS DONE", 12, INK);
+  centerText("SCORE", 40, DIM_INK);
+  snprintf(text, sizeof(text), "%d", s.total);
+  centerText(text, 60, GOLD_INK, 4);
+  gfx->setTextSize(2);
+  gfx->setTextColor(INK);
+  char label[16];
+  int rowsVal[4] = {s.people, s.buildingPts, s.knowledge, s.storePts};
+  for (int i = 0; i < 4; i++) {
+    if (i == 0) snprintf(label, sizeof(label), "PEOPLE %d", people);
+    if (i == 1) snprintf(label, sizeof(label), "BUILDINGS %d", s.buildings);
+    if (i == 2) snprintf(label, sizeof(label), "KNOWLEDGE %d", s.knowledge);
+    if (i == 3) snprintf(label, sizeof(label), "STORES %d", s.stores);
+    snprintf(text, sizeof(text), "%-14s%4d", label, rowsVal[i]);
+    gfx->setCursor(12, 104 + i * 20);
+    gfx->print(text);
+  }
+  if (newBest) {
+    centerText("NEW BEST!", 190, GOOD_INK);
+  } else {
+    snprintf(text, sizeof(text), "BEST %lu", (unsigned long)bestScore);
+    centerText(text, 190, DIM_INK);
+  }
+  centerText("M: NEW GAME", 214, INK);
+}
+
 void drawEverything() {
+  if (gameOver) {
+    drawEnd();
+    return;
+  }
   gfx->fillScreen(BG);
   drawStatusBar();
   for (int x = 4; x < 76; x += 2) gfx->fillRect(x * PX, 7 * PX, PX, PX, INK);  // dotted line
@@ -319,9 +428,9 @@ void drawEverything() {
 }
 
 // ---------- Events ----------
-// Good news is gold, bad news is red, the rest is plain ink.
+// Good news is green, problems and bad news are yellow, the rest is plain ink.
 int eventMood(int kind) {
-  if (kind == EV_BUILT || kind == EV_GREW || kind == EV_KNOWLEDGE) return 1;
+  if (kind == EV_BUILT || kind == EV_GREW || kind == EV_KNOWLEDGE || kind == EV_END || kind == EV_AGE) return 1;
   if (kind == EV_STARVED || kind == EV_FOOD_OUT || kind == EV_FULL) return -1;
   return 0;
 }
@@ -351,6 +460,8 @@ void eventText(const Event &e, char *out, int size) {
     case EV_FOOD_OUT: snprintf(out, size, "THE FOOD STORES RAN EMPTY."); break;
     case EV_FULL: snprintf(out, size, "THE TOWN IS FULL AT %u PEOPLE. IT NEEDS MORE HOUSES.", e.b); break;
     case EV_KNOWLEDGE: snprintf(out, size, "THE SCHOLARS REACHED %u KNOWLEDGE.", e.b); break;
+    case EV_END: snprintf(out, size, "THE DAY ENDED WITH A SCORE OF %u.", e.b); break;
+    case EV_AGE: snprintf(out, size, "THE %s AGE BEGAN.", AGE_NAMES[e.b & 3]); break;
     default: out[0] = 0;
   }
 }
@@ -364,6 +475,8 @@ void eventShort(const Event &e, char *out, int size) {
     case EV_FOOD_OUT: snprintf(out, size, "OUT OF FOOD!"); break;
     case EV_FULL: snprintf(out, size, "TOWN IS FULL"); break;
     case EV_KNOWLEDGE: snprintf(out, size, "KNOWLEDGE %u", e.b); break;
+    case EV_END: snprintf(out, size, "GAME OVER"); break;
+    case EV_AGE: snprintf(out, size, "%s AGE!", AGE_NAMES[e.b & 3]); break;
     default: out[0] = 0;
   }
 }
@@ -388,15 +501,50 @@ void newGame() {
   plots[TOWN_PLOT].building = B_TOWN;
   plots[TOWN_PLOT].built = true;
   food = 2000;
-  materials = 1500;
+  materials = 2000;
   knowledge = 0;
   people = 3;
   growCounter = starveCounter = 0;
   tickCount = 0;
   foodOut = fullWarned = false;
   knowMilestone = 0;
+  age = advancingTo = 0;
+  ageProgress = 0;
+  gameOver = newBest = false;
+  selected = TOWN_PLOT;
   eventCount = 0;
   addEvent(EV_NEWGAME);
+}
+
+void startOver() {
+  menuOpen = false;
+  newGame();
+  saveGame();
+  drawEverything();
+  showMessage("NEW GAME");
+}
+
+void endGame() {
+  gameOver = true;
+  menuOpen = false;
+  int total = score().total;
+  newBest = total > (int)bestScore;
+  if (newBest) {
+    bestScore = total;
+    saveBest();
+  }
+  addEvent(EV_END, 0, total);
+  saveGame();
+  if (!quiet && !crawlOpen) drawEverything();
+}
+
+int roomPerHouse() {
+  return HOUSING_PER_HOUSE + age * ROOM_PER_AGE;
+}
+
+// Output with the age bonus.
+long withAge(long amount) {
+  return amount * (100 + age * AGE_BONUS) / 100;
 }
 
 int housing() {
@@ -404,11 +552,11 @@ int housing() {
   for (auto &p : plots) {
     if (p.building == B_HOUSE && p.built) houses++;
   }
-  return BASE_HOUSING + houses * HOUSING_PER_HOUSE;
+  return BASE_HOUSING + houses * roomPerHouse();
 }
 
-// Hands out workers: farms first, then building sites, then camps, then
-// libraries. Returns how many people are left idle.
+// Hands out workers: farms first, then building sites and workshops, then
+// camps and mines, then libraries and universities. Returns how many people are idle.
 int assignWorkers() {
   int free = people;
   for (auto &p : plots) p.worked = false;
@@ -418,9 +566,9 @@ int assignWorkers() {
       if (free == 0) return 0;
       bool wants = false;
       if (pass == 0) wants = p.built && p.building == B_FARM;
-      if (pass == 1) wants = p.building != B_NONE && !p.built;
-      if (pass == 2) wants = p.built && p.building == B_LUMBER;
-      if (pass == 3) wants = p.built && p.building == B_LIBRARY;
+      if (pass == 1) wants = (p.building != B_NONE && !p.built) || (p.built && p.building == B_WORKSHOP);
+      if (pass == 2) wants = p.built && (p.building == B_LUMBER || p.building == B_MINE);
+      if (pass == 3) wants = p.built && (p.building == B_LIBRARY || p.building == B_UNIVERSITY);
       if (wants) {
         p.worked = true;
         free--;
@@ -430,7 +578,10 @@ int assignWorkers() {
   return free;
 }
 
+void openCrawl(int kind);  // further down
+
 void gameTick() {
+  if (gameOver) return;
   tickCount++;
   bool wasWorked[CELLS];
   for (int i = 0; i < CELLS; i++) wasWorked[i] = plots[i].worked;
@@ -440,21 +591,41 @@ void gameTick() {
   materials += TOWN_MATERIALS;
   knowledge += TOWN_KNOWLEDGE;
 
+  int workshops = 0;
+  for (auto &p : plots) {
+    if (p.built && p.worked && p.building == B_WORKSHOP) workshops++;
+  }
+  bool newAge = false;
+  if (advancingTo) {
+    if (++ageProgress >= AGE_TICKS) {
+      age = advancingTo;
+      advancingTo = 0;
+      ageProgress = 0;
+      addEvent(EV_AGE, 0, age);
+      newAge = true;
+      drawEverything();  // new art for the town center and houses
+    } else {
+      drawPlot(TOWN_PLOT);
+    }
+  }
+
   for (int i = 0; i < CELLS; i++) {
     Plot &p = plots[i];
     if (!p.worked) continue;
     if (!p.built) {
-      p.progress++;
-      if (p.progress >= BUILD_TICKS[p.building]) {
+      p.progress += 100 + workshops * WORKSHOP_BOOST;
+      if (p.progress >= BUILD_TICKS[p.building] * 100) {
         p.built = true;
         addEvent(EV_BUILT, p.building);
       }
       drawPlot(i);
       continue;
     }
-    if (p.building == B_FARM) food += (p.terrain == T_RIVER) ? FOOD_PER_RIVER_FARM : FOOD_PER_FARM;
-    if (p.building == B_LUMBER) materials += MATERIALS_PER_CAMP;
-    if (p.building == B_LIBRARY) knowledge += KNOWLEDGE_PER_LIBRARY;
+    if (p.building == B_FARM) food += withAge(p.terrain == T_RIVER ? FOOD_PER_RIVER_FARM : FOOD_PER_FARM);
+    if (p.building == B_LUMBER) materials += withAge(MATERIALS_PER_CAMP);
+    if (p.building == B_MINE) materials += withAge(MATERIALS_PER_MINE);
+    if (p.building == B_LIBRARY) knowledge += withAge(KNOWLEDGE_PER_LIBRARY);
+    if (p.building == B_UNIVERSITY) knowledge += withAge(KNOWLEDGE_PER_UNIVERSITY);
   }
   for (int i = 0; i < CELLS; i++) {
     if (plots[i].worked != wasWorked[i]) drawPlot(i);
@@ -501,40 +672,68 @@ void gameTick() {
   }
 
   if (!messageUntil) drawStatusBar();
-  if (!quiet && tickCount % 60 == 0) saveGame();
+  if (tickCount >= GAME_LENGTH) endGame();
+  else if (!quiet && tickCount % 60 == 0) saveGame();
+  if (newAge && !quiet) openCrawl(10 + age);  // the new age's story
 }
 
-// ---------- Build menu ----------
+// ---------- Menus ----------
 bool canBuildOn(int kind, int terrain) {
+  if (age < AGE_UNLOCK[kind]) return false;
   if (kind == B_FARM) return terrain == T_GRASS || terrain == T_RIVER;
   if (kind == B_LUMBER) return terrain == T_FOREST;
-  if (kind == B_HOUSE || kind == B_LIBRARY) return terrain == T_GRASS;
+  if (kind == B_MINE) return terrain == T_HILLS;
+  if (kind == B_HOUSE || kind == B_LIBRARY || kind == B_WORKSHOP || kind == B_UNIVERSITY) return terrain == T_GRASS;
   return false;
 }
 
+// The menu sits in the middle of the screen, a little higher when it's long.
+int menuTop() {
+  int top = (240 - (36 + menuCount * MENU_ROW)) / 2;
+  return top < 80 ? top : 80;
+}
+
+void menuLabel(const MenuItem &it, char *text, int size) {
+  switch (it.act) {
+    case ACT_BUILD: snprintf(text, size, "%-12s%4d", BUILDING_NAMES[it.arg], BUILD_COST[it.arg]); break;
+    case ACT_AGE: {
+      char name[16];
+      snprintf(name, sizeof(name), "%s AGE", AGE_NAMES[it.arg]);
+      snprintf(text, size, "%-12s%4d", name, AGE_COST[it.arg]);
+      break;
+    }
+    case ACT_NEWGAME: snprintf(text, size, "NEW GAME"); break;
+    case ACT_YES_NEWGAME: snprintf(text, size, "YES, NEW GAME"); break;
+    default: snprintf(text, size, it.arg ? "NO" : "CANCEL");
+  }
+}
+
 void drawMenu() {
-  gfx->fillRect(MENU_X - 4, MENU_Y - 4, MENU_W + 8, 24 + menuCount * MENU_ROW + 12, BG);
-  gfx->drawRect(MENU_X - 4, MENU_Y - 4, MENU_W + 8, 24 + menuCount * MENU_ROW + 12, INK);
-  gfx->drawRect(MENU_X - 2, MENU_Y - 2, MENU_W + 4, 24 + menuCount * MENU_ROW + 8, INK);
+  int top = menuTop(), h = 36 + menuCount * MENU_ROW;
+  gfx->fillRect(MENU_X - 4, top, MENU_W + 8, h, BG);
+  gfx->drawRect(MENU_X - 4, top, MENU_W + 8, h, INK);
+  gfx->drawRect(MENU_X - 2, top + 2, MENU_W + 4, h - 4, INK);
   gfx->setTextSize(2);
   gfx->setTextColor(INK);
-  gfx->setCursor(MENU_X + 6, MENU_Y + 4);
-  gfx->print("BUILD   MATERIALS");
+  gfx->setCursor(MENU_X + 6, top + 8);
+  gfx->print(menuTitle);
   for (int i = 0; i < menuCount; i++) {
-    int y = MENU_Y + 24 + i * MENU_ROW;
+    int y = top + 28 + i * MENU_ROW;
     bool on = (i == menuIndex);
     gfx->fillRect(MENU_X, y, MENU_W, MENU_ROW - 2, on ? INK : BG);
     gfx->setTextColor(on ? BG : INK);
     gfx->setCursor(MENU_X + 6, y + 3);
-    int kind = menuItems[i];
-    if (kind < 0) {
-      gfx->print("CANCEL");
-    } else {
-      char text[24];
-      snprintf(text, sizeof(text), "%-12s%4d", BUILDING_NAMES[kind], BUILD_COST[kind]);
-      gfx->print(text);
-    }
+    char text[24];
+    menuLabel(menuItems[i], text, sizeof(text));
+    gfx->print(text);
   }
+}
+
+void showMenu(const char *title, int startIndex) {
+  menuTitle = title;
+  menuIndex = startIndex;
+  menuOpen = true;
+  drawMenu();
 }
 
 void closeMenu() {
@@ -542,55 +741,97 @@ void closeMenu() {
   drawEverything();
 }
 
+void addMenuItem(int act, int arg = 0) {
+  if (menuCount < 8) menuItems[menuCount++] = {(uint8_t)act, (uint8_t)arg};
+}
+
 void openMenuOrInfo() {
   Plot &p = plots[selected];
   char text[24];
   if (p.building != B_NONE && !p.built) {
-    snprintf(text, sizeof(text), "BUILDING %d%%", p.progress * 100 / BUILD_TICKS[p.building]);
+    snprintf(text, sizeof(text), "BUILDING %d%%", p.progress / BUILD_TICKS[p.building]);
     showMessage(text, 2000);
     return;
   }
   if (p.building == B_TOWN) {
-    snprintf(text, sizeof(text), "PEOPLE %d/%d", people, housing());
+    // The town center: next age, new game, cancel.
+    menuCount = 0;
+    if (advancingTo) {
+      snprintf(text, sizeof(text), "%s AGE %d%%", AGE_NAMES[advancingTo], ageProgress * 100 / AGE_TICKS);
+    } else {
+      snprintf(text, sizeof(text), "PEOPLE %d/%d", people, housing());
+      if (age < 3) addMenuItem(ACT_AGE, age + 1);
+    }
+    addMenuItem(ACT_NEWGAME);
+    addMenuItem(ACT_CANCEL);
+    showMenu("TOWN    KNOWLEDGE", 0);
     showMessage(text, 2500);
     return;
   }
   if (p.building == B_HOUSE) {
-    snprintf(text, sizeof(text), "HOUSE: ROOM +%d", HOUSING_PER_HOUSE);
+    snprintf(text, sizeof(text), "HOUSE: ROOM +%d", roomPerHouse());
     showMessage(text, 2000);
     return;
   }
   if (p.building != B_NONE) {
     snprintf(text, sizeof(text), "%s: %s", BUILDING_SHORT[p.building], p.worked ? "WORKING" : "NO WORKER");
-    showMessage(text, 2000);
+    showMessage(text, 2000, p.worked ? INK : BAD_INK);
     return;
   }
   menuCount = 0;
-  const int order[] = {B_FARM, B_LUMBER, B_HOUSE, B_LIBRARY};
+  const int order[] = {B_FARM, B_LUMBER, B_MINE, B_HOUSE, B_LIBRARY, B_WORKSHOP, B_UNIVERSITY};
   for (int kind : order) {
-    if (canBuildOn(kind, p.terrain)) menuItems[menuCount++] = kind;
+    if (canBuildOn(kind, p.terrain)) addMenuItem(ACT_BUILD, kind);
   }
   if (menuCount == 0) {
-    showMessage("CAN'T BUILD HERE");
+    showMessage(p.terrain == T_HILLS ? "MINES NEED BRONZE" : "CAN'T BUILD HERE", 1500, BAD_INK);
     return;
   }
-  menuItems[menuCount++] = -1;  // cancel
-  menuIndex = 0;
-  menuOpen = true;
-  drawMenu();
+  addMenuItem(ACT_CANCEL);
+  showMenu("BUILD   MATERIALS", 0);
 }
 
 void confirmMenu() {
-  int kind = menuItems[menuIndex];
-  if (kind < 0) {
+  MenuItem it = menuItems[menuIndex];
+  char text[24];
+  if (it.act == ACT_NEWGAME) {  // ask first, with NO already picked
+    menuCount = 0;
+    addMenuItem(ACT_YES_NEWGAME);
+    addMenuItem(ACT_CANCEL, 1);
+    drawEverything();
+    showMenu("START OVER?", 1);
+    return;
+  }
+  if (it.act == ACT_YES_NEWGAME) {
+    startOver();
+    return;
+  }
+  if (it.act == ACT_AGE) {
+    int to = it.arg;
+    closeMenu();
+    if (knowledge < AGE_COST[to] * 100L) {
+      snprintf(text, sizeof(text), "NEED %d KNOWLEDGE", AGE_COST[to]);
+      showMessage(text, 2000, BAD_INK);
+      return;
+    }
+    knowledge -= AGE_COST[to] * 100L;
+    advancingTo = to;
+    ageProgress = 0;
+    drawPlot(TOWN_PLOT);
+    snprintf(text, sizeof(text), "%s AGE...", AGE_NAMES[to]);
+    showMessage(text);
+    saveGame();
+    return;
+  }
+  if (it.act != ACT_BUILD) {
     closeMenu();
     return;
   }
+  int kind = it.arg;
   if (materials < BUILD_COST[kind] * 100L) {
-    char text[24];
     snprintf(text, sizeof(text), "NEED %d MATERIALS", BUILD_COST[kind]);
     closeMenu();
-    showMessage(text, 2000);
+    showMessage(text, 2000, BAD_INK);
     return;
   }
   materials -= BUILD_COST[kind] * 100L;
@@ -908,10 +1149,19 @@ void saveGame() {
   d.foodOut = foodOut;
   d.fullWarned = fullWarned;
   d.knowMilestone = knowMilestone;
+  d.age = age;
+  d.advancingTo = advancingTo;
+  d.gameOver = gameOver;
+  d.speedChoice = speedChoice;
+  d.ageProgress = ageProgress;
   d.eventCount = eventCount;
   memcpy(d.plots, plots, sizeof(plots));
   memcpy(d.events, events, sizeof(events));
   prefs.putBytes("game", &d, sizeof(d));
+}
+
+void saveBest() {
+  prefs.putUInt("best", bestScore);
 }
 
 bool loadGame() {
@@ -930,6 +1180,11 @@ bool loadGame() {
   foodOut = d.foodOut;
   fullWarned = d.fullWarned;
   knowMilestone = d.knowMilestone;
+  age = d.age;
+  advancingTo = d.advancingTo;
+  gameOver = d.gameOver;
+  speedChoice = curSpeed = d.speedChoice;
+  ageProgress = d.ageProgress;
   eventCount = d.eventCount;
   memcpy(plots, d.plots, sizeof(plots));
   memcpy(events, d.events, sizeof(events));
@@ -953,7 +1208,7 @@ void comeBack() {
   uint32_t ticks = report.minutes < MAX_CATCHUP ? report.minutes : MAX_CATCHUP;
   quiet = true;
   addEvent(EV_AWAY, 0, report.minutes);
-  for (uint32_t i = 0; i < ticks; i++) gameTick();
+  for (uint32_t i = 0; i < ticks && !gameOver; i++) gameTick();
   quiet = false;
   saveGame();
 }
@@ -969,8 +1224,8 @@ const int CR_TAPE_W = CR_COLS * 6;  // 5 pixels a letter + 1 gap
 const int CR_MAX_LINES = 240;
 const float CR_SPEED = 11.0;        // tape pixels per second (about a line a second)
 const float CR_HORIZON = -180;      // screen row where the text would shrink to nothing
-enum CrColor { CR_BG, CR_INK, CR_GOLD, CR_RED, CR_DIM };
-const uint8_t CR_RGB[5][3] = {{14, 14, 12}, {233, 228, 212}, {240, 185, 58}, {255, 133, 119}, {138, 134, 122}};
+enum CrColor { CR_BG, CR_INK, CR_GOOD, CR_BAD, CR_DIM };  // good is green, bad is yellow
+const uint8_t CR_RGB[5][3] = {{14, 14, 12}, {233, 228, 212}, {127, 209, 139}, {255, 210, 63}, {138, 134, 122}};
 
 char crText[CR_MAX_LINES][CR_COLS + 1];
 uint8_t crColor[CR_MAX_LINES];
@@ -1023,12 +1278,12 @@ void crAdd(const char *text, int color, bool center = false) {
 void crChange(const char *name, long before, long after) {
   char text[32];
   snprintf(text, sizeof(text), "%s %ld TO %ld", name, before, after);
-  crAdd(text, after > before ? CR_GOLD : after < before ? CR_RED : CR_INK);
+  crAdd(text, after > before ? CR_GOOD : after < before ? CR_BAD : CR_INK);
 }
 
 int moodCr(int kind) {
   int mood = eventMood(kind);
-  return mood > 0 ? CR_GOLD : mood < 0 ? CR_RED : CR_INK;
+  return mood > 0 ? CR_GOOD : mood < 0 ? CR_BAD : CR_INK;
 }
 
 void crFooter() {
@@ -1100,6 +1355,34 @@ void buildChronicle() {
   crFooter();
 }
 
+// The crawl that opens a new age.
+const char *AGE_STORY[] = {"",
+  "YOUR SMITHS HAVE LEARNED TO CAST BRONZE. STONE HALLS RISE WHERE HUTS ONCE STOOD.",
+  "IRON TOOLS CHANGE EVERYTHING. TIMBER HALLS WITH STEEP ROOFS FILL THE TOWN.",
+  "CASTLE WALLS AND GREAT HALLS. YOUR TOWN HAS BECOME A KINGDOM."};
+
+void buildAgeCrawl(int a) {
+  char text[96];
+  crLines = 0;
+  snprintf(text, sizeof(text), "THE %s AGE", AGE_NAMES[a]);
+  crAdd(text, CR_INK, true);
+  crGap();
+  crAdd(AGE_STORY[a], CR_INK);
+  crGap();
+  for (int k = B_MINE; k <= B_UNIVERSITY; k++) {
+    if (AGE_UNLOCK[k] != a) continue;
+    snprintf(text, sizeof(text), "NEW: %s ON %s.", BUILDING_NAMES[k], k == B_MINE ? "HILLS" : "GRASSLAND");
+    crAdd(text, CR_GOOD);
+    crGap();
+  }
+  snprintf(text, sizeof(text), "FARMS, CAMPS, MINES AND SCHOLARS NOW MAKE %d%% MORE.", a * AGE_BONUS);
+  crAdd(text, CR_GOOD);
+  crGap();
+  snprintf(text, sizeof(text), "EACH HOUSE NOW HOLDS %d PEOPLE.", roomPerHouse());
+  crAdd(text, CR_GOOD);
+  crFooter();
+}
+
 float crEnd() {
   return crLines * CR_LINE_H + 30;  // last line rests a little above the bottom
 }
@@ -1146,18 +1429,21 @@ void drawCrawl() {
   // Pause sign, top right.
   if (crPaused) {
     for (int y = 8; y < 20; y++) {
-      for (int x = 222; x < 226; x++) frame[y * 240 + x] = GOOD_INK;
-      for (int x = 229; x < 233; x++) frame[y * 240 + x] = GOOD_INK;
+      for (int x = 222; x < 226; x++) frame[y * 240 + x] = GOLD_INK;
+      for (int x = 229; x < 233; x++) frame[y * 240 + x] = GOLD_INK;
     }
   }
   gfx->draw16bitRGBBitmap(0, 0, frame, 240, 240);
 }
 
-void openCrawl(bool chronicle) {
+// kind 0: what happened while away, 1: the chronicle, 10 + age: a new age.
+void openCrawl(int kind) {
   if (!frame) frame = (uint16_t *)ps_malloc(240 * 240 * 2);
   if (!frame) frame = (uint16_t *)malloc(240 * 240 * 2);
   if (!frame) return;
-  if (chronicle) buildChronicle(); else buildReport();
+  if (kind == 1) buildChronicle();
+  else if (kind >= 10) buildAgeCrawl(kind - 10);
+  else buildReport();
   menuOpen = false;
   messageUntil = 0;
   crawlOpen = true;
@@ -1197,10 +1483,10 @@ void setup() {
   Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL);
 
   if (!gfx->begin()) Serial.println("Screen did not start");
-  pinMode(PIN_LCD_BL, OUTPUT);
-  digitalWrite(PIN_LCD_BL, HIGH);
+  analogWrite(PIN_LCD_BL, 255);  // full brightness; dimmed when the game goes idle
 
   prefs.begin("empyr", false);
+  bestScore = prefs.getUInt("best", 0);
   bool resumed = loadGame();
   if (!resumed) newGame();
   drawEverything();
@@ -1210,9 +1496,9 @@ void setup() {
   if (resumed) {
     comeBack();
     if (setupScreen) reportPending = true;
-    else openCrawl(false);
+    else openCrawl(0);
   }
-  lastTick = millis();
+  lastTick = lastInput = millis();
 }
 
 // Which plot is under a touch point, or -1. A tap in the gap counts
@@ -1227,8 +1513,49 @@ int plotAt(int tx, int ty) {
 }
 
 // Where the current touch started and last was.
-int touchStartY = 0, touchLastY = 0;
-bool touchMoved = false, swipeDone = false;
+int touchStartX = 0, touchStartY = 0, touchLastY = 0;
+bool touchMoved = false, swipeDone = false, touchSwallowed = false;
+
+void setBrightness(bool dim) {
+  dimmed = dim;
+  analogWrite(PIN_LCD_BL, dim ? 40 : 255);
+}
+
+// Any input: back to the chosen speed. Returns true if it only woke the screen.
+bool wake() {
+  lastInput = millis();
+  bool was = dimmed;
+  if (dimmed) setBrightness(false);
+  if (curSpeed != speedChoice) {
+    curSpeed = speedChoice;
+    drawStatusBar();
+  }
+  return was;
+}
+
+// No input for a while: Engaged slows to Watching, then everything goes Idle and dims.
+void governor() {
+  unsigned long idle = millis() - lastInput;
+  int target = speedChoice;
+  if (idle >= SLOW_AFTER_MS && target > 1) target = 1;
+  if (idle >= SLOW_AFTER_MS + IDLE_AFTER_MS) {
+    target = 0;
+    if (!dimmed) setBrightness(true);
+  }
+  if (target != curSpeed) {
+    curSpeed = target;
+    if (!messageUntil) drawStatusBar();
+  }
+}
+
+void cycleSpeed() {
+  speedChoice = (speedChoice + 1) % 3;
+  curSpeed = speedChoice;
+  char text[24];
+  snprintf(text, sizeof(text), "SPEED: %s", SPEED_NAMES[speedChoice]);
+  showMessage(text);
+  saveGame();
+}
 
 void loop() {
   if (setupMode) dns.processNextRequest();
@@ -1244,8 +1571,9 @@ void loop() {
   bool released = !touching && wasTouching;
   wasTouching = touching;
   if (newTouch) {
+    touchStartX = tx;
     touchStartY = touchLastY = ty;
-    touchMoved = swipeDone = false;
+    touchMoved = swipeDone = touchSwallowed = false;
   }
   int dragY = 0;
   if (touching && !newTouch) {
@@ -1257,6 +1585,21 @@ void loop() {
   bool middle = pressed(buttons[1]);
   bool right = pressed(buttons[2]);
 
+  // Any input wakes a dimmed screen; that first touch or press does nothing else.
+  if (left || middle || right || newTouch) {
+    if (wake()) {
+      left = middle = right = false;
+      if (newTouch) touchSwallowed = true;
+      newTouch = false;
+    }
+  }
+  if (touchSwallowed) {
+    newTouch = false;
+    released = false;
+    touchMoved = true;
+  }
+  if (!setupScreen) governor();
+
   // While the Wi-Fi setup instructions are showing, any button or tap
   // goes back to the game. The setup network stays up in the background.
   if (setupScreen) {
@@ -1264,7 +1607,7 @@ void loop() {
       setupScreen = false;
       if (reportPending) {
         reportPending = false;
-        openCrawl(false);
+        openCrawl(0);
       } else {
         drawEverything();
       }
@@ -1308,16 +1651,26 @@ void loop() {
   // Swipe down from the top edge: open the chronicle.
   if (!menuOpen && touching && !swipeDone && touchStartY < GRID_Y * PX && ty - touchStartY > 40) {
     swipeDone = true;
-    openCrawl(true);
+    openCrawl(1);
     return;
   }
+
+  // The end screen: M, or a tap at the bottom, starts a new game.
+  if (gameOver) {
+    if (middle || (newTouch && ty >= 200)) startOver();
+    delay(10);
+    return;
+  }
+
+  // Tap the speed icon, top right, to change speed.
+  if (!menuOpen && released && !touchMoved && touchStartY < GRID_Y * PX && touchStartX >= 200) cycleSpeed();
 
   if (menuOpen) {
     if (left) { menuIndex = (menuIndex + menuCount - 1) % menuCount; drawMenu(); }
     if (right) { menuIndex = (menuIndex + 1) % menuCount; drawMenu(); }
     if (middle) confirmMenu();
     if (newTouch) {
-      int rowTop = MENU_Y + 24;
+      int rowTop = menuTop() + 28;
       if (tx >= MENU_X && tx < MENU_X + MENU_W && ty >= rowTop && ty < rowTop + menuCount * MENU_ROW) {
         menuIndex = (ty - rowTop) / MENU_ROW;
         confirmMenu();
@@ -1341,8 +1694,8 @@ void loop() {
     }
   }
 
-  if (millis() - lastTick >= TICK_MS) {
-    lastTick += TICK_MS;
+  if (millis() - lastTick >= SPEED_MS[curSpeed]) {
+    lastTick = millis();
     gameTick();
   }
 
