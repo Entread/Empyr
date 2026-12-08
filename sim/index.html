@@ -28,11 +28,18 @@ button,input{font:inherit;color:inherit}
 .top p{margin:0;color:var(--mute);font-size:13px}
 .wrap{max-width:1100px;margin:0 auto;padding:8px 16px 40px;display:grid;gap:20px;grid-template-columns:minmax(0,1fr)}
 @media(min-width:900px){.wrap{grid-template-columns:minmax(0,520px) minmax(0,1fr);align-items:start}}
-.dev{background:var(--case);border:2px solid #cfcabd;border-radius:clamp(28px,9vw,52px);padding:clamp(14px,5vw,28px);display:flex;flex-direction:column;align-items:center;gap:clamp(14px,4vw,22px);box-shadow:0 18px 40px #0008,inset 0 -6px 0 #d6d2c6}
-.scr{width:100%;max-width:480px;aspect-ratio:1;border:clamp(5px,1.6vw,8px) solid #20201d;border-radius:6px;background:#0e0e0c;touch-action:manipulation}
+/* Everything on the device is sized in millimetres: --mm is CSS pixels per mm. */
+.dev{--mm:6px;width:fit-content;margin:0 auto;background:var(--case);border:2px solid #cfcabd;border-radius:calc(var(--mm)*6);padding:calc(var(--mm)*4) calc(var(--mm)*4) calc(var(--mm)*3);display:flex;flex-direction:column;align-items:center;gap:calc(var(--mm)*3);box-shadow:0 18px 40px #0008,inset 0 -4px 0 #d6d2c6}
+.scr{box-sizing:content-box;width:calc(var(--mm)*27.72);aspect-ratio:1;border:calc(var(--mm)*1.5) solid #20201d;border-radius:calc(var(--mm)*.6);background:#0e0e0c;touch-action:manipulation}
 .scr canvas{display:block;width:100%;height:100%;image-rendering:pixelated;cursor:pointer}
-.btns{display:flex;gap:clamp(18px,7vw,40px)}
-.btns button{width:clamp(64px,18vw,84px);height:44px;border-radius:22px;background:#d6d2c6;border:1px solid #aaa597;box-shadow:0 3px 0 #aaa597;color:#6d695e;font-size:12px;font-family:Silkscreen,monospace;cursor:pointer}
+.btns{display:flex;gap:calc(var(--mm)*3.5)}
+.btns button{width:calc(var(--mm)*8);height:max(calc(var(--mm)*3.6),24px);border-radius:999px;background:#d6d2c6;border:1px solid #aaa597;box-shadow:0 2px 0 #aaa597;color:#6d695e;font-size:max(calc(var(--mm)*1.5),9px);font-family:Silkscreen,monospace;cursor:pointer;padding:0}
+.sizebar{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;align-items:center;margin-top:14px}
+.cal{margin-top:12px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:10px}
+.cal[hidden]{display:none}
+.cal p{margin:0;font-size:14px;color:var(--mute)}
+.cardbox{height:calc(var(--mm)*30);width:calc(var(--mm)*53.98);border:2px dashed var(--acc);border-right:0;border-radius:calc(var(--mm)*3) 0 0 calc(var(--mm)*3)}
+.cal input[type=range]{width:100%;height:44px;accent-color:var(--acc)}
 .btns button:active,.btns button.on{transform:translateY(2px);box-shadow:0 1px 0 #aaa597}
 .hint{margin:0;color:var(--mute);font-size:13px;text-align:center}
 </style>
@@ -43,7 +50,17 @@ button,input{font:inherit;color:inherit}
 <div class="scr"><canvas id="cv" width="240" height="240" aria-label="Game screen. Tap a plot to select it, tap it again to build."></canvas></div>
 <div class="btns"><button id="bL" aria-label="Left button">L</button><button id="bM" aria-label="Middle button">M</button><button id="bR" aria-label="Right button">R</button></div>
 </div>
-<p class="hint" style="margin-top:12px">Tap a plot to select it, tap again to build. Buttons: L and R move, M builds or shows info. On a keyboard use the arrow keys and Enter.</p>
+<div class="sizebar">
+<div class="seg" id="sizeSeg" role="group" aria-label="Device size"><button data-m="real">Real size</button><button data-m="big">Big</button></div>
+<button class="act" id="calBtn" aria-expanded="false">Check size</button>
+</div>
+<div class="cal" id="cal" hidden>
+<p>Lay any bank or ID card flat on your screen, short edge across, against the left side of the orange outline. Drag the slider until the outline's right end lines up with the card's other edge.</p>
+<div class="cardbox" id="cardbox"></div>
+<input type="range" id="ppi" min="80" max="220" step="0.5" aria-label="Screen pixels per inch">
+<p id="ppiText"></p>
+</div>
+<p class="hint" style="margin-top:12px">Real size shows the screen at 27.7 mm across, like the 1.54-inch board. Tap a plot to select it, tap again to build. Buttons: L and R move, M builds or shows info. On a keyboard use the arrow keys and Enter.</p>
 </section>
 <style>
 .side{display:flex;flex-direction:column;gap:16px}
@@ -360,7 +377,33 @@ document.getElementById('copy').addEventListener('click', async () => {
   setTimeout(() => btn.textContent = 'Copy settings', 2000);
 });
 
-mark(); newGame(); renderStats(); draw(); requestAnimationFrame(loop);
+// ---------- Real size ----------
+const dev = document.querySelector('.dev'), cal = document.getElementById('cal'), ppiIn = document.getElementById('ppi');
+const guessPpi = () => {
+  const ua = navigator.userAgent;
+  if (/iPhone|iPod/.test(ua)) return 153;
+  if (/iPad/.test(ua) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(ua))) return 132;
+  if (/Android/.test(ua)) return 160;
+  return 96;
+};
+let ppi = guessPpi(), sizeMode = 'real';
+try { const v = JSON.parse(localStorage.getItem('empyr-sim-size-v1') || 'null'); if (v) { if (v.ppi > 0) ppi = v.ppi; if (v.mode) sizeMode = v.mode; } } catch (e) {}
+const saveSize = () => { try { localStorage.setItem('empyr-sim-size-v1', JSON.stringify({ppi, mode: sizeMode})); } catch (e) {} };
+function fit() {
+  const realMm = ppi / 25.4;
+  const mm = sizeMode === 'real' ? realMm : Math.min(dev.parentElement.clientWidth, 520) / 40;
+  dev.style.setProperty('--mm', mm + 'px');
+  cal.style.setProperty('--mm', realMm + 'px');
+  ppiIn.value = ppi;
+  document.getElementById('ppiText').textContent = ppi + ' pixels per inch. The screen shows at ' + Math.round(27.72 * realMm) + ' px across.';
+  for (const b of document.getElementById('sizeSeg').children) { const on = b.dataset.m === sizeMode; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }
+}
+document.getElementById('sizeSeg').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; sizeMode = b.dataset.m; saveSize(); fit(); });
+document.getElementById('calBtn').addEventListener('click', e => { cal.hidden = !cal.hidden; e.currentTarget.setAttribute('aria-expanded', !cal.hidden); if (!cal.hidden) { sizeMode = 'real'; fit(); } });
+ppiIn.addEventListener('input', () => { ppi = +ppiIn.value; saveSize(); fit(); });
+const sizeRo = new ResizeObserver(fit); sizeRo.observe(dev.parentElement);
+
+mark(); newGame(); renderStats(); draw(); fit(); requestAnimationFrame(loop);
 }
 </script>
 </body>
