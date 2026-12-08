@@ -43,7 +43,7 @@ button,input{font:inherit;color:inherit}
 .btns button:active,.btns button.on{transform:translateY(2px);box-shadow:0 1px 0 #aaa597}
 .hint{margin:0;color:var(--mute);font-size:13px;text-align:center}
 </style>
-<header class="top"><h1>Empyr simulator</h1><p>Same rules as firmware <span id="ver">0.6.0</span></p></header>
+<header class="top"><h1>Empyr simulator</h1><p>Simulator <span id="ver">0.7.0</span> · the board runs 0.6.0</p></header>
 <main class="wrap">
 <section>
 <div class="dev">
@@ -60,7 +60,7 @@ button,input{font:inherit;color:inherit}
 <input type="range" id="ppi" min="80" max="220" step="0.5" aria-label="Screen pixels per inch">
 <p id="ppiText"></p>
 </div>
-<p class="hint" style="margin-top:12px">Real size shows the screen at 27.7 mm across, like the 1.54-inch board. Tap a plot to select it, tap again to build. Buttons: L and R move, M builds or shows info. Swipe down from the top edge for the chronicle. In the crawl: tap pauses, drag or L/R scrolls, M goes back to the game. On a keyboard use the arrow keys and Enter.</p>
+<p class="hint" style="margin-top:12px">Real size shows the screen at 27.7 mm across, like the 1.54-inch board. Tap a plot to select it, tap again to build. Tap the arrows at the top right to change speed. Buttons: L and R move, M builds or shows info. Swipe down from the top edge for the chronicle. In the crawl: tap pauses, drag or L/R scrolls, M goes back to the game. On a keyboard use the arrow keys and Enter.</p>
 </section>
 <style>
 .side{display:flex;flex-direction:column;gap:16px}
@@ -78,6 +78,9 @@ button,input{font:inherit;color:inherit}
 .stats dd{margin:0;font-size:20px;font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums}
 .stats small{font-size:13px;font-weight:400;color:var(--mute)}
 .up{color:#9fd48a}.dn{color:#ff8a70}
+.lbl{font-size:13px;color:var(--mute);min-width:8.5em}
+label.chk{flex-direction:row;align-items:center;gap:10px;margin-top:10px;min-height:44px;font-size:14px}
+label.chk input{width:22px;height:22px;accent-color:var(--acc)}
 .log{list-style:none;margin:0;padding:0;max-height:220px;overflow:auto;font-size:14px}
 .log li{display:flex;gap:10px;padding:4px 0;border-bottom:1px solid #26251f}
 .log b{color:var(--mute);font-weight:400;min-width:5.5em;font-variant-numeric:tabular-nums}
@@ -85,12 +88,11 @@ button,input{font:inherit;color:inherit}
 </style>
 <div class="side">
 <div class="card">
-<h2>Speed</h2>
-<div class="row">
-<div class="seg" id="speed" role="group" aria-label="Game speed"></div>
-<button class="act" id="step">Step 1 tick</button>
-<button class="act" id="reset">New game</button>
-</div>
+<h2>Clock</h2>
+<div class="row"><span class="lbl">Game speed</span><div class="seg" id="gspeed" role="group" aria-label="Game speed"><button data-s="0">Idle</button><button data-s="1">Watching</button><button data-s="2">Engaged</button></div></div>
+<div class="row" style="margin-top:8px"><span class="lbl">Simulator clock</span><div class="seg" id="speed" role="group" aria-label="Simulator clock"></div></div>
+<div class="row" style="margin-top:8px"><button class="act" id="step">Step 1 tick</button><button class="act" id="reset">New game</button></div>
+<label class="chk"><input type="checkbox" id="quick"> Quick auto-speed test: count seconds instead of minutes</label>
 <p class="hint" style="text-align:left;margin:10px 0 0" id="clock"></p>
 </div>
 <div class="card">
@@ -152,10 +154,11 @@ const F = {A:".###. #...# #...# ##### #...# #...# #...#",B:"####. #...# #...# ##
 "0":".###. #...# #..## #.#.# ##..# #...# .###.","1":"..#.. .##.. ..#.. ..#.. ..#.. ..#.. .###.","2":".###. #...# ....# ...#. ..#.. .#... #####","3":"##### ...#. ..#.. ...#. ....# #...# .###.","4":"...#. ..##. .#.#. #..#. ##### ...#. ...#.","5":"##### #.... ####. ....# ....# #...# .###.","6":"..##. .#... #.... ####. #...# #...# .###.","7":"##### ....# ...#. ..#.. .#... .#... .#...","8":".###. #...# #...# .###. #...# #...# .###.","9":".###. #...# #...# .#### ....# ...#. .##..",
 "!":"..#.. ..#.. ..#.. ..#.. ..#.. ..... ..#..","-":"..... ..... ..... ##### ..... ..... .....","+":"..... ..#.. ..#.. ##### ..#.. ..#.. .....","%":"##... ##..# ...#. ..#.. .#... #..## ...##","/":"..... ....# ...#. ..#.. .#... #.... .....",":":"..... .##.. .##.. ..... .##.. .##.. .....","'":".##.. ..#.. .#... ..... ..... ..... .....",".":"..... ..... ..... ..... ..... .##.. .##.."};
 
-// ---------- Rules (firmware 0.6.0) ----------
-const DEF = {startFood:20,startMat:15,startPeople:3,costHouse:15,costFarm:10,costLumber:8,costLibrary:25,timeHouse:12,timeFarm:8,timeLumber:8,timeLibrary:16,farm:0.5,riverFarm:0.8,camp:0.2,library:0.2,townFood:0.1,townMat:0.05,townKnow:0.05,eat:0.1,foodToGrow:20,personCost:10,ticksToGrow:15,ticksToStarve:20,baseHousing:5,perHouse:4};
-const FW = {startFood:"start food",startMat:"start materials",startPeople:"start people",costHouse:"BUILD_COST house",costFarm:"BUILD_COST farm",costLumber:"BUILD_COST lumber camp",costLibrary:"BUILD_COST library",timeHouse:"BUILD_TICKS house",timeFarm:"BUILD_TICKS farm",timeLumber:"BUILD_TICKS lumber camp",timeLibrary:"BUILD_TICKS library",farm:"FOOD_PER_FARM",riverFarm:"FOOD_PER_RIVER_FARM",camp:"MATERIALS_PER_CAMP",library:"KNOWLEDGE_PER_LIBRARY",townFood:"TOWN_FOOD",townMat:"TOWN_MATERIALS",townKnow:"TOWN_KNOWLEDGE",eat:"FOOD_EATEN_PER_PERSON",foodToGrow:"FOOD_TO_GROW",personCost:"FOOD_COST_OF_PERSON",ticksToGrow:"TICKS_TO_GROW",ticksToStarve:"TICKS_TO_STARVE",baseHousing:"BASE_HOUSING",perHouse:"HOUSING_PER_HOUSE"};
-const GROUPS = [["Start",[["startFood","Food"],["startMat","Materials"],["startPeople","People"]]],
+// ---------- Rules ----------
+const DEF = {gameLength:1440,idleSec:60,watchSec:6,engagedSec:0.5,slowAfter:2,idleAfter:10,startFood:20,startMat:15,startPeople:3,costHouse:15,costFarm:10,costLumber:8,costLibrary:25,timeHouse:12,timeFarm:8,timeLumber:8,timeLibrary:16,farm:0.5,riverFarm:0.8,camp:0.2,library:0.2,townFood:0.1,townMat:0.05,townKnow:0.05,eat:0.1,foodToGrow:20,personCost:10,ticksToGrow:15,ticksToStarve:20,baseHousing:5,perHouse:4};
+const FW = {gameLength:"GAME_LENGTH (ticks)",idleSec:"IDLE seconds per tick",watchSec:"WATCHING seconds per tick",engagedSec:"ENGAGED seconds per tick",slowAfter:"minutes before Engaged slows to Watching",idleAfter:"further minutes before Idle and dim",startFood:"start food",startMat:"start materials",startPeople:"start people",costHouse:"BUILD_COST house",costFarm:"BUILD_COST farm",costLumber:"BUILD_COST lumber camp",costLibrary:"BUILD_COST library",timeHouse:"BUILD_TICKS house",timeFarm:"BUILD_TICKS farm",timeLumber:"BUILD_TICKS lumber camp",timeLibrary:"BUILD_TICKS library",farm:"FOOD_PER_FARM",riverFarm:"FOOD_PER_RIVER_FARM",camp:"MATERIALS_PER_CAMP",library:"KNOWLEDGE_PER_LIBRARY",townFood:"TOWN_FOOD",townMat:"TOWN_MATERIALS",townKnow:"TOWN_KNOWLEDGE",eat:"FOOD_EATEN_PER_PERSON",foodToGrow:"FOOD_TO_GROW",personCost:"FOOD_COST_OF_PERSON",ticksToGrow:"TICKS_TO_GROW",ticksToStarve:"TICKS_TO_STARVE",baseHousing:"BASE_HOUSING",perHouse:"HOUSING_PER_HOUSE"};
+const GROUPS = [["Pace",[["gameLength","Game length (ticks)"],["idleSec","Idle: seconds per tick"],["watchSec","Watching: seconds per tick"],["engagedSec","Engaged: seconds per tick"],["slowAfter","Slow to Watching after (min)"],["idleAfter","Then Idle after (min)"]]],
+["Start",[["startFood","Food"],["startMat","Materials"],["startPeople","People"]]],
 ["Cost in materials",[["costFarm","Farm"],["costLumber","Lumber camp"],["costHouse","House"],["costLibrary","Library"]]],
 ["Build time in ticks",[["timeFarm","Farm"],["timeLumber","Lumber camp"],["timeHouse","House"],["timeLibrary","Library"]]],
 ["Output per tick",[["farm","Farm food"],["riverFarm","River farm food"],["camp","Camp materials"],["library","Library knowledge"],["townFood","Town food"],["townMat","Town materials"],["townKnow","Town knowledge"]]],
@@ -179,14 +182,16 @@ Object.assign(F, {",":"..... ..... ..... ..... .##.. ..#.. .#...","(":"...#. ..#
 const FB = {};
 for (const k in F) FB[k] = F[k].split(' ').map(r => parseInt(r.replace(/#/g, '1').replace(/\./g, '0'), 2));
 const MAX_CATCHUP = 1440, MAX_EVENTS = 40;
-const GOLD = '#f0b93a', RED = '#ff8577';
+const GOLD = '#f0b93a', RED = '#ff8577', DIMC = '#8a867a';
+const SPEED_NAMES = ['IDLE', 'WATCHING', 'ENGAGED'];
+const SPEED_ICON = [["....#..",".....#.","......#",".....#.","....#.."],["..#.#..","...#.#.","....#.#","...#.#.","..#.#.."],["#.#.#..",".#.#.#.","..#.#.#",".#.#.#.","#.#.#.."]];
 
 let G, sel, menu = null, msg = null, rate = {f:0,m:0,k:0}, quiet = false;
 const say = (text, ms = 1500, color = INK) => { if (!quiet && !cr.open) msg = {text, until: performance.now() + ms, color}; };
 
 // ---------- Events (same as the firmware) ----------
-const EV = {NEWGAME:0, AWAY:1, BUILT:2, GREW:3, STARVED:4, FOOD_OUT:5, FULL:6, KNOWLEDGE:7};
-const mood = k => (k === EV.BUILT || k === EV.GREW || k === EV.KNOWLEDGE) ? 1 : (k === EV.STARVED || k === EV.FOOD_OUT || k === EV.FULL) ? -1 : 0;
+const EV = {NEWGAME:0, AWAY:1, BUILT:2, GREW:3, STARVED:4, FOOD_OUT:5, FULL:6, KNOWLEDGE:7, END:8};
+const mood = k => (k === EV.BUILT || k === EV.GREW || k === EV.KNOWLEDGE || k === EV.END) ? 1 : (k === EV.STARVED || k === EV.FOOD_OUT || k === EV.FULL) ? -1 : 0;
 const moodColor = m => m > 0 ? GOLD : m < 0 ? RED : INK;
 function duration(m) {
   const d = Math.floor(m / 1440), h = Math.floor(m / 60) % 24, mi = m % 60, pl = (n, w) => n + ' ' + w + (n === 1 ? '' : 'S');
@@ -202,6 +207,7 @@ function eventText(e) {
     case EV.FOOD_OUT: return "THE FOOD STORES RAN EMPTY.";
     case EV.FULL: return "THE TOWN IS FULL AT " + e.b + " PEOPLE. IT NEEDS MORE HOUSES.";
     case EV.KNOWLEDGE: return "THE SCHOLARS REACHED " + e.b + " KNOWLEDGE.";
+    case EV.END: return "THE DAY ENDED WITH A SCORE OF " + e.b + ".";
   }
   return "";
 }
@@ -213,6 +219,7 @@ function eventShort(e) {
     case EV.FOOD_OUT: return "OUT OF FOOD!";
     case EV.FULL: return "TOWN IS FULL";
     case EV.KNOWLEDGE: return "KNOWLEDGE " + e.b;
+    case EV.END: return "GAME OVER";
   }
   return "";
 }
@@ -228,7 +235,8 @@ const eventList = () => { const out = [], from = Math.max(0, G.eventCount - MAX_
 
 // ---------- Game ----------
 function newGame() {
-  G = {plots: [], food: h(T.startFood), mat: h(T.startMat), know: 0, people: Math.round(T.startPeople), grow: 0, starve: 0, tick: 0, foodOut: false, fullWarned: false, knowM: 0, events: [], eventCount: 0};
+  const keep = G && G.speed != null ? G.speed : 2;
+  G = {speed: keep, over: false, plots: [], food: h(T.startFood), mat: h(T.startMat), know: 0, people: Math.round(T.startPeople), grow: 0, starve: 0, tick: 0, foodOut: false, fullWarned: false, knowM: 0, events: [], eventCount: 0};
   for (let i = 0; i < CELLS; i++) G.plots.push({t: MAP[(i / N) | 0][i % N], b: NONE, prog: 0, built: false, worked: false});
   G.plots[TOWNP].b = TOWN; G.plots[TOWNP].built = true;
   sel = TOWNP; menu = null; msg = null; rate = {f:0,m:0,k:0};
@@ -247,6 +255,7 @@ function assignWorkers() {
   return free;
 }
 function gameTick() {
+  if (G.over) return;
   const f0 = G.food, m0 = G.mat, k0 = G.know;
   G.tick++;
   assignWorkers();
@@ -282,7 +291,26 @@ function gameTick() {
   const km = Math.floor(Math.floor(G.know / 100) / 25);
   if (km > G.knowM) { G.knowM = km; addEvent(EV.KNOWLEDGE, 0, km * 25); }
   rate = {f: G.food - f0, m: G.mat - m0, k: G.know - k0};
+  if (G.tick >= T.gameLength) endGame();
   if (!quiet && G.tick % 60 === 0) saveGame();
+}
+
+// ---------- End of the game ----------
+function score() {
+  const b = G.plots.filter(p => p.built && p.b !== TOWN).length, know = Math.floor(G.know / 100), stores = Math.floor(G.food / 100) + Math.floor(G.mat / 100);
+  const s = {people: G.people * 10, b, bld: b * 5, know, storesRaw: stores, stores: Math.floor(stores / 10)};
+  s.total = s.people + s.bld + s.know + s.stores;
+  return s;
+}
+const getBest = () => { try { return +(localStorage.getItem('empyr-sim-best') || 0); } catch (e) { return 0; } };
+function endGame() {
+  G.over = true;
+  const t = score().total, best = getBest();
+  G.newBest = t > best;
+  if (G.newBest) try { localStorage.setItem('empyr-sim-best', String(t)); } catch (e) {}
+  addEvent(EV.END, 0, t);
+  menu = null;
+  saveGame();
 }
 const canBuild = (k, t) => k === FARM ? t === GRASS || t === RIVER : k === LUMBER ? t === FOREST : (k === HOUSE || k === LIBRARY) ? t === GRASS : false;
 function openMenuOrInfo() {
@@ -311,7 +339,7 @@ function confirmMenu() {
 const SAVE_KEY = 'empyr-sim-save-v2';
 function saveGame() { try { localStorage.setItem(SAVE_KEY, JSON.stringify({savedAt: Date.now(), G})); } catch (e) {} }
 function loadGame() {
-  try { const s = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null'); if (s && s.G && s.G.plots && s.G.plots.length === CELLS) { G = s.G; sel = TOWNP; return s.savedAt; } } catch (e) {}
+  try { const s = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null'); if (s && s.G && s.G.plots && s.G.plots.length === CELLS) { G = s.G; if (G.speed == null) G.speed = 2; if (G.over == null) G.over = false; sel = TOWNP; return s.savedAt; } } catch (e) {}
   return 0;
 }
 let report = null;
@@ -321,7 +349,7 @@ function comeBack(minutes) {
   if (minutes < 0) return;
   quiet = true;
   addEvent(EV.AWAY, 0, minutes);
-  for (let i = 0; i < Math.min(minutes, MAX_CATCHUP); i++) gameTick();
+  for (let i = 0; i < Math.min(minutes, MAX_CATCHUP) && !G.over; i++) gameTick();
   quiet = false;
   rate = {f:0,m:0,k:0};
   saveGame(); renderLog();
@@ -410,6 +438,8 @@ function drawCrawl() {
 }
 
 function press(b) {
+  if (wake()) return draw();
+  if (G.over && !cr.open) { if (b === 'M') startOver(); return draw(); }
   if (cr.open) {
     if (b === 'L') { cr.paused = true; crScroll(-3 * CR.lineH); }
     if (b === 'R') { cr.paused = true; crScroll(3 * CR.lineH); }
@@ -427,6 +457,7 @@ function press(b) {
   draw();
 }
 function tap(x, y) {
+  if (G.over) { if (y >= 200) startOver(); return draw(); }
   if (menu) {
     const top = 84 + 24;
     if (x >= 12 && x < 228 && y >= top && y < top + menu.items.length * 24) { menu.i = ((y - top) / 24) | 0; confirmMenu(); }
@@ -447,21 +478,37 @@ function blit(rows, ox, oy) {
   rows.forEach((r, y) => { let x = 0; while (x < r.length) { if (r[x] === '#') { let w = 0; while (r[x + w] === '#') w++; rect((ox + x) * PX, (oy + y) * PX, w * PX, PX, cx.fillStyle); x += w; } else x++; } });
 }
 function num(v, ox, oy) { v = Math.max(0, Math.min(999, Math.floor(v))); String(v).split('').forEach((d, i) => blit(DIG[+d], ox + i * 4, oy)); }
-function text(s, x, y, c) {
+function text(s, x, y, c, sc = 2) {
   cx.fillStyle = c;
-  for (let i = 0; i < s.length; i++) { const g = FB[s[i]]; if (!g) continue; g.forEach((r, ry) => { for (let rx = 0; rx < 5; rx++) if (r & (0x10 >> rx)) cx.fillRect(x + i * 12 + rx * 2, y + ry * 2, 2, 2); }); }
+  for (let i = 0; i < s.length; i++) { const g = FB[s[i]]; if (!g) continue; g.forEach((r, ry) => { for (let rx = 0; rx < 5; rx++) if (r & (0x10 >> rx)) cx.fillRect(x + i * 6 * sc + rx * sc, y + ry * sc, sc, sc); }); }
+}
+const ctext = (s, y, c, sc = 2) => text(s, Math.round((240 - (s.length * 6 - 1) * sc) / 2), y, c, sc);
+function drawEnd() {
+  rect(0, 0, 240, 240, BG);
+  const s = score();
+  ctext("THE DAY IS DONE", 12, INK);
+  ctext("SCORE", 40, DIMC);
+  ctext(String(s.total), 60, GOLD, 4);
+  [["PEOPLE " + G.people, s.people], ["BUILDINGS " + s.b, s.bld], ["KNOWLEDGE " + s.know, s.know], ["STORES " + s.storesRaw, s.stores]]
+    .forEach(([l, v], i) => text(l.padEnd(14) + String(v).padStart(4), 12, 104 + i * 20, INK));
+  ctext(G.newBest ? "NEW BEST!" : "BEST " + getBest(), 190, G.newBest ? GOLD : DIMC);
+  ctext("M: NEW GAME", 214, INK);
 }
 function draw() {
+  cv.style.filter = dim ? 'brightness(0.3)' : '';
   if (cr.open) return drawCrawl();
+  if (G.over) return drawEnd();
   rect(0, 0, 240, 240, BG);
   cx.fillStyle = INK;
   if (msg && performance.now() < msg.until) text(msg.text, 12, 3, msg.color);
   else {
     msg = null; cx.fillStyle = INK;
-    blit(I.food, 4, 1); num(G.food / 100, 10, 1);
-    blit(I.mat, 23, 1); num(G.mat / 100, 29, 1);
-    blit(I.know, 42, 1); num(G.know / 100, 48, 1);
-    blit(I.ppl, 61, 1); num(G.people, 67, 1);
+    blit(I.food, 2, 1); num(G.food / 100, 8, 1);
+    blit(I.mat, 21, 1); num(G.mat / 100, 27, 1);
+    blit(I.know, 40, 1); num(G.know / 100, 46, 1);
+    blit(I.ppl, 59, 1); num(G.people, 65, 1);
+    cx.fillStyle = current < G.speed ? DIMC : INK;
+    blit(SPEED_ICON[current], 73, 1);
   }
   cx.fillStyle = INK;
   for (let x = 4; x < 76; x += 2) rect(x * PX, 7 * PX, PX, PX, INK);
@@ -493,18 +540,25 @@ const pos = e => { const r = cv.getBoundingClientRect(); return {x: ((e.clientX 
 cv.addEventListener('pointerdown', e => {
   try { cv.setPointerCapture(e.pointerId); } catch (_) {}
   const p = pos(e);
-  ptr = {sy: p.y, ly: p.y, moved: false, swiped: false};
+  if (wake()) { ptr = {swallow: true}; return draw(); }
+  ptr = {sx: p.x, sy: p.y, ly: p.y, moved: false, swiped: false};
   if (!cr.open) tap(p.x, p.y);
 });
 cv.addEventListener('pointermove', e => {
-  if (!ptr) return;
+  if (!ptr || ptr.swallow) return;
   const p = pos(e);
   if (Math.abs(p.y - ptr.sy) > 8) ptr.moved = true;
   const dy = p.y - ptr.ly; ptr.ly = p.y;
   if (cr.open) { if (ptr.moved && dy && !ptr.swiped) { cr.paused = true; crScroll(-dy * 0.6); } }
-  else if (!menu && !ptr.swiped && ptr.sy < GY * PX && p.y - ptr.sy > 40) { ptr.swiped = true; openCrawl(true); }
+  else if (!menu && !G.over && !ptr.swiped && ptr.sy < GY * PX && p.y - ptr.sy > 40) { ptr.swiped = true; openCrawl(true); }
 });
-const up = () => { if (ptr && cr.open && !ptr.moved && !ptr.swiped) cr.paused = !cr.paused; ptr = null; };
+const up = () => {
+  if (ptr && !ptr.swallow && !ptr.moved && !ptr.swiped) {
+    if (cr.open) cr.paused = !cr.paused;
+    else if (!menu && !G.over && ptr.sy < GY * PX && ptr.sx >= 200) cycleSpeed();
+  }
+  ptr = null;
+};
 cv.addEventListener('pointerup', up);
 cv.addEventListener('pointercancel', () => { ptr = null; });
 for (const b of ['L','M','R']) document.getElementById('b' + b).addEventListener('click', () => press(b));
@@ -515,25 +569,59 @@ addEventListener('keydown', e => {
 });
 
 // ---------- Speed and loop ----------
-const SPEEDS = [["Pause",0],["1x",1],["4x",4],["16x",16],["60x",60]];
-let speed = 1, acc = 0, last = performance.now(), lastUi = 0;
+// The game's own speed (Idle, Watching, Engaged) is G.speed; "current" is what
+// it runs at now, after the auto-slowdown. The simulator clock only speeds up
+// time for testing.
+let current = 2, dim = false, lastInput = 0, simNow = 0, tickAcc = 0, clockMult = 1, acc = 0, last = performance.now(), lastUi = 0;
+const quickBox = document.getElementById('quick');
+const unitMs = () => quickBox.checked ? 1000 : 60000;
+const tickMs = i => 1000 * Math.max(0.01, [T.idleSec, T.watchSec, T.engagedSec][i]);
+function wake() {
+  lastInput = simNow;
+  const was = dim;
+  dim = false;
+  current = G.speed;
+  return was;
+}
+function setSpeed(i) {
+  G.speed = i; current = i; dim = false; lastInput = simNow;
+  for (const x of document.getElementById('gspeed').children) { const on = +x.dataset.s === i; x.classList.toggle('on', on); x.setAttribute('aria-pressed', on); }
+  saveGame();
+}
+function cycleSpeed() { setSpeed((G.speed + 1) % 3); say("SPEED: " + SPEED_NAMES[G.speed], 1500); draw(); }
+function startOver() { newGame(); saveGame(); setSpeed(G.speed); }
+function governor() {
+  const idle = simNow - lastInput, u = unitMs();
+  let target = G.speed;
+  if (idle >= T.slowAfter * u && target > 1) target = 1;
+  if (idle >= (T.slowAfter + T.idleAfter) * u) { target = 0; dim = true; }
+  current = target;
+}
+const CLOCKS = [["Pause",0],["1x",1],["10x",10],["60x",60],["600x",600]];
 const seg = document.getElementById('speed');
-seg.innerHTML = SPEEDS.map(([l, v]) => `<button data-v="${v}" aria-pressed="${v === speed}" class="${v === speed ? 'on' : ''}">${l}</button>`).join('');
-seg.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; speed = +b.dataset.v; acc = 0; for (const x of seg.children) { const on = x === b; x.classList.toggle('on', on); x.setAttribute('aria-pressed', on); } });
+seg.innerHTML = CLOCKS.map(([l, v]) => `<button data-v="${v}" aria-pressed="${v === clockMult}" class="${v === clockMult ? 'on' : ''}">${l}</button>`).join('');
+seg.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; clockMult = +b.dataset.v; for (const x of seg.children) { const on = x === b; x.classList.toggle('on', on); x.setAttribute('aria-pressed', on); } });
+document.getElementById('gspeed').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setSpeed(+b.dataset.s); });
 document.getElementById('step').addEventListener('click', () => { gameTick(); draw(); renderStats(); });
-document.getElementById('reset').addEventListener('click', () => { newGame(); saveGame(); cr.open = false; draw(); renderStats(); });
-document.getElementById('chron').addEventListener('click', () => { openCrawl(true); draw(); });
-document.getElementById('away').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; cr.open = false; comeBack(+b.dataset.m); openCrawl(false); renderStats(); draw(); });
+document.getElementById('reset').addEventListener('click', () => { cr.open = false; startOver(); draw(); renderStats(); });
+document.getElementById('chron').addEventListener('click', () => { wake(); openCrawl(true); draw(); });
+document.getElementById('away').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; cr.open = false; wake(); comeBack(+b.dataset.m); openCrawl(false); renderStats(); draw(); });
 addEventListener('visibilitychange', () => { if (document.hidden) saveGame(); });
 function loop(now) {
-  const dt = now - last; last = now;
+  const dt = Math.min(now - last, 1000); last = now;
   if (cr.open) {
     if (!cr.paused) { crScroll(CR.speed * dt / 1000); if (cr.scroll >= crEnd()) cr.paused = true; }
   } else {
-    acc += dt * speed / 1000;
-    let n = 0;
-    while (acc >= 1 && n < 500) { gameTick(); acc--; n++; }
-    if (n === 500) acc = 0;
+    const sdt = dt * clockMult;
+    simNow += sdt;
+    governor();
+    if (!G.over) {
+      tickAcc += sdt;
+      const ms = tickMs(current);
+      let n = 0;
+      while (tickAcc >= ms && n < 2000 && !G.over) { gameTick(); tickAcc -= ms; n++; }
+      if (n === 2000) tickAcc = 0;
+    }
   }
   draw();
   if (now - lastUi > 150) { renderStats(); lastUi = now; }
@@ -545,8 +633,16 @@ const fmt = v => (v / 100).toFixed(2);
 const sgn = v => `<small class="${v > 0 ? 'up' : v < 0 ? 'dn' : ''}">${v > 0 ? '+' : ''}${fmt(v)}/tick</small>`;
 function renderStats() {
   const idle = Math.max(0, G.people - G.plots.filter(p => p.worked).length);
-  const mins = G.tick, hh = Math.floor(mins / 60);
-  document.getElementById('clock').textContent = `Tick ${G.tick}. At Idle speed (1 tick a minute) that is ${hh} h ${mins % 60} min of a 24 h game.` + (cr.open ? ' The game waits while the crawl is open.' : '');
+  const dur = ms => { const sec = Math.round(ms / 1000), h = Math.floor(sec / 3600), m = Math.floor(sec / 60) % 60, s2 = sec % 60; return h ? `${h} h ${m} min` : m ? `${m} min ${s2} s` : `${s2} s`; };
+  let t = G.over ? `Game over at tick ${G.tick}. Score ${score().total}.` : `Tick ${G.tick} of ${T.gameLength}. Running at ${SPEED_NAMES[current].toLowerCase()}${current !== G.speed ? ` (slowed from ${SPEED_NAMES[G.speed].toLowerCase()})` : ''}: the rest of the game takes ${dur((T.gameLength - G.tick) * tickMs(current))}.`;
+  if (!G.over && !cr.open) {
+    const idle = simNow - lastInput, u = unitMs(), toSlow = T.slowAfter * u - idle, toIdle = (T.slowAfter + T.idleAfter) * u - idle;
+    if (current === 2 && toSlow > 0) t += ` Slows to watching after ${dur(toSlow)} with no input.`;
+    else if (!dim && toIdle > 0) t += current === 0 ? ` Dims after ${dur(toIdle)} with no input.` : ` Goes idle and dims after ${dur(toIdle)} with no input.`;
+    else if (dim) t += ' Screen dimmed: any input wakes it.';
+  }
+  if (cr.open) t += ' The game waits while the crawl is open.';
+  document.getElementById('clock').textContent = t;
   document.getElementById('stats').innerHTML = [
     ["Food", fmt(G.food) + " " + sgn(rate.f)],
     ["Materials", fmt(G.mat) + " " + sgn(rate.m)],
@@ -570,7 +666,7 @@ tune.addEventListener('input', e => { const k = e.target.id.slice(2); const v = 
 document.getElementById('defaults').addEventListener('click', () => { T = Object.assign({}, DEF); for (const k in DEF) document.getElementById('t-' + k).value = T[k]; mark(); save(); renderStats(); });
 document.getElementById('copy').addEventListener('click', async () => {
   const changed = Object.keys(DEF).filter(k => T[k] !== DEF[k]);
-  const lines = ["Empyr sim settings (firmware 0.6.0)", changed.length ? "Changed:" : "No changes from the firmware.", ...changed.map(k => `  ${FW[k]}: ${DEF[k]} -> ${T[k]}`)];
+  const lines = ["Empyr sim settings (simulator 0.7.0)", changed.length ? "Changed:" : "No changes from the firmware.", ...changed.map(k => `  ${FW[k]}: ${DEF[k]} -> ${T[k]}`)];
   const s = lines.join('\n'), out = document.getElementById('out'), btn = document.getElementById('copy');
   out.value = s; out.hidden = false;
   try { await navigator.clipboard.writeText(s); btn.textContent = 'Copied'; } catch (e) { out.select(); btn.textContent = 'Select and copy below'; }
@@ -609,7 +705,7 @@ mark(); fit();
   if (savedAt) { comeBack(Math.floor((Date.now() - savedAt) / 60000)); openCrawl(false); }
   else { newGame(); saveGame(); }
 }
-renderLog(); renderStats(); draw(); requestAnimationFrame(loop);
+setSpeed(G.speed); renderLog(); renderStats(); draw(); requestAnimationFrame(loop);
 }
 </script>
 </body>
