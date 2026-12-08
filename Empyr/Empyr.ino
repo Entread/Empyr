@@ -36,7 +36,7 @@
 #include <Update.h>
 #include <HTTPUpdate.h>
 
-#define EMPYR_VERSION "0.2.0"
+#define EMPYR_VERSION "0.3.0"
 
 // ---------- Board pins ----------
 #define PIN_LCD_DC    45
@@ -233,7 +233,9 @@ bool setupMode = false;            // true while the EMPYR-SETUP network is up
 bool setupScreen = false;          // true while the setup instructions are on screen
 bool pendingOnlineUpdate = false;  // set by the web page, run from loop()
 String updateUrl;
-String networkOptions;
+String networkButtons;           // nearby networks, as tappable buttons
+String lastWifiError;            // why joining the saved Wi-Fi failed, if it did
+const char *lastWifiErrorShort = "";
 size_t uploadTotal = 0;
 
 String htmlEscape(const String &text) {
@@ -254,7 +256,8 @@ String page(const String &title, const String &body) {
          "p,label{line-height:1.5;color:#c9c4b6}input,button{font-size:17px;padding:12px;width:100%;"
          "box-sizing:border-box;margin:6px 0 14px;border-radius:8px;border:1px solid #555;"
          "background:#1f1f1c;color:#e9e4d4}button{background:#e9e4d4;color:#141412;font-weight:600}"
-         "a{color:#e9e4d4}</style></head><body><h1>" + title + "</h1>" + body + "</body></html>";
+         "a{color:#e9e4d4}.net{background:#1f1f1c;color:#e9e4d4;font-weight:400;text-align:left;margin:4px 0}"
+         ".warn{border:1px solid #e9e4d4;border-radius:8px;padding:12px;color:#e9e4d4}</style></head><body><h1>" + title + "</h1>" + body + "</body></html>";
 }
 
 // A bar across the status bar, for update progress.
@@ -271,8 +274,8 @@ void drawSetupScreen() {
   gfx->fillScreen(BG);
   gfx->setTextColor(INK);
   gfx->setTextSize(2);
-  const char *lines[] = {"WI-FI SETUP", "", "1 JOIN WI-FI", "  EMPYR-SETUP", "2 PASSWORD", "  empyrgame",
-                         "3 OPEN", "  192.168.4.1", "", "ANY BUTTON: PLAY"};
+  const char *lines[] = {"WI-FI SETUP", lastWifiErrorShort, "1 JOIN WI-FI", "  EMPYR-SETUP", "2 PASSWORD",
+                         "  empyrgame", "3 OPEN", "  192.168.4.1", "", "ANY BUTTON: PLAY"};
   for (int i = 0; i < 10; i++) {
     gfx->setCursor(12, 20 + i * 20);
     gfx->print(lines[i]);
@@ -280,13 +283,26 @@ void drawSetupScreen() {
 }
 
 // --- Pages while the board is its own EMPYR-SETUP network ---
+void handleUploadChunk();  // defined further down; used in setup mode too
+void handleUploadDone();
+
 void handleSetupPage() {
-  String body = String("<p>Pick the Wi-Fi network Empyr should join. Your phone must be on the same one ") +
-                "to install updates later.</p><form method='post' action='/save'>" +
-                "<label>Wi-Fi name</label><input name='ssid' list='nets' required autocapitalize='none'>" +
-                "<datalist id='nets'>" + networkOptions + "</datalist>" +
-                "<label>Wi-Fi password</label><input name='pass' type='password'>" +
-                "<button>Save and restart</button></form>";
+  String body;
+  if (lastWifiError.length() > 0) {
+    body += "<p class='warn'>" + htmlEscape(lastWifiError) + "</p>";
+  }
+  body += String("<p>Pick the Wi-Fi network Empyr should join. Your phone must be on the same one ") +
+          "to install updates later. Empyr only works with 2.4 GHz Wi-Fi.</p>";
+  if (networkButtons.length() > 0) {
+    body += "<h2>Nearby networks</h2><p>Tap one to fill in its name.</p>" + networkButtons;
+  }
+  body += String("<form method='post' action='/save'>") +
+          "<label>Wi-Fi name</label><input id='ssid' name='ssid' required autocapitalize='none' autocorrect='off'>" +
+          "<label>Wi-Fi password</label><input name='pass' type='password' autocapitalize='none' autocorrect='off'>" +
+          "<button>Save and restart</button></form>" +
+          "<h2>Install an update from a file</h2>" +
+          "<form method='post' action='/upload' enctype='multipart/form-data'>" +
+          "<input type='file' name='firmware' accept='.bin' required><button>Install file</button></form>";
   server.send(200, "text/html", page("Empyr Wi-Fi", body));
 }
 
@@ -306,14 +322,23 @@ void startSetupPortal() {
   WiFi.disconnect();
   WiFi.mode(WIFI_AP_STA);
   int found = WiFi.scanNetworks();
-  networkOptions = "";
-  for (int i = 0; i < found && i < 20; i++) {
-    networkOptions += "<option value='" + htmlEscape(WiFi.SSID(i)) + "'>";
+  networkButtons = "";
+  String seen = "\n";
+  for (int i = 0, shown = 0; i < found && shown < 15; i++) {
+    String name = WiFi.SSID(i);
+    if (name.length() == 0 || seen.indexOf("\n" + name + "\n") >= 0) continue;  // hidden or repeated
+    seen += name + "\n";
+    networkButtons += "<button type='button' class='net' data-n='" + htmlEscape(name) +
+                      "' onclick=\"document.getElementById('ssid').value=this.dataset.n\">" +
+                      htmlEscape(name) + "</button>";
+    shown++;
   }
+  Serial.printf("Setup mode: found %d networks\n", found);
   WiFi.softAP(SETUP_SSID, SETUP_PASS);
   dns.start(53, "*", WiFi.softAPIP());  // sends every web address to this board
   server.on("/", HTTP_GET, handleSetupPage);
   server.on("/save", HTTP_POST, handleSave);
+  server.on("/upload", HTTP_POST, handleUploadDone, handleUploadChunk);
   server.onNotFound([]() {
     server.sendHeader("Location", "http://192.168.4.1/", true);
     server.send(302, "text/plain", "");
@@ -419,14 +444,27 @@ void startWifi() {
     WiFi.setHostname("empyr");
     WiFi.begin(ssid.c_str(), pass.c_str());
     unsigned long start = millis();
-    while (WiFi.status() != WL_CONNECTED && millis() - start < 15000) delay(200);
+    while (WiFi.status() != WL_CONNECTED && millis() - start < 20000) delay(200);
+
+    wl_status_t status = WiFi.status();
+    if (status == WL_NO_SSID_AVAIL) {
+      lastWifiErrorShort = "NETWORK NOT FOUND";
+      lastWifiError = "Empyr couldn't find the network \"" + ssid + "\". Check the name, and that it's a 2.4 GHz network.";
+    } else if (status == WL_CONNECT_FAILED) {
+      lastWifiErrorShort = "WRONG PASSWORD?";
+      lastWifiError = "Empyr found \"" + ssid + "\" but couldn't join it. The password is probably wrong.";
+    } else if (status != WL_CONNECTED) {
+      lastWifiErrorShort = "COULDN'T JOIN";
+      lastWifiError = "Empyr couldn't join \"" + ssid + "\" in time. Check the password, and that it's a 2.4 GHz network.";
+    }
   }
 
   if (WiFi.status() == WL_CONNECTED) {
     MDNS.begin("empyr");
     MDNS.addService("http", "tcp", 80);
     startUpdateServer();
-    showMessage("EMPYR.LOCAL", 4000);
+    String ip = "IP " + WiFi.localIP().toString();
+    showMessage(ip.c_str(), 15000);
     Serial.printf("On Wi-Fi. Open http://empyr.local or http://%s\n", WiFi.localIP().toString().c_str());
   } else {
     startSetupPortal();
