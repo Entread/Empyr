@@ -351,10 +351,15 @@ function openMenuOrInfo() {
   const p = G.plots[sel];
   if (p.b !== NONE && !p.built) return say("BUILDING " + Math.floor(p.prog * 100 / btime(p.b)) + "%", 2000);
   if (p.b === TOWN) {
-    if (G.advancing) return say(AGE_NAMES[G.advancing.to] + " AGE " + Math.floor(G.advancing.prog * 100 / T.ageTime) + "%", 2000);
-    if (G.age >= 3) return say("PEOPLE " + G.people + "/" + housing(), 2500);
-    const to = G.age + 1;
-    menu = {title: "ADVANCE KNOWLEDGE", i: 0, items: [{label: AGE_NAMES[to] + " AGE", cost: ageCost(to), go: () => startAge(to)}, {label: "CANCEL"}]};
+    const items = [];
+    if (G.advancing) say(AGE_NAMES[G.advancing.to] + " AGE " + Math.floor(G.advancing.prog * 100 / T.ageTime) + "%", 2500);
+    else {
+      say("PEOPLE " + G.people + "/" + housing(), 2500);
+      if (G.age < 3) { const to = G.age + 1; items.push({label: AGE_NAMES[to] + " AGE", cost: ageCost(to), go: () => startAge(to)}); }
+    }
+    items.push({label: "NEW GAME", go: () => { menu = {title: "START OVER?", i: 1, items: [{label: "YES, NEW GAME", go: () => { startOver(); say("NEW GAME"); }}, {label: "NO"}]}; }});
+    items.push({label: "CANCEL"});
+    menu = {title: "TOWN    KNOWLEDGE", i: 0, items};
     return;
   }
   if (p.b === HOUSE) return say("HOUSE: ROOM +" + roomPerHouse(), 2000);
@@ -597,7 +602,7 @@ function draw() {
     menu.items.forEach((it, i) => {
       const y = top + 28 + i * 24, on = i === menu.i;
       rect(12, y, 216, 22, on ? INK : BG);
-      text(it.go ? it.label.padEnd(12) + String(it.cost).padStart(4) : it.label, 18, y + 3, on ? BG : INK);
+      text(it.cost != null ? it.label.padEnd(12) + String(it.cost).padStart(4) : it.label, 18, y + 3, on ? BG : INK);
     });
   }
 }
