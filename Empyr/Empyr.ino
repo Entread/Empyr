@@ -1,28 +1,30 @@
 /*
-  Empyr - Step 1: Hello board, with wireless updates
-  --------------------------------------------------
-  Draws the Empyr home tile in 1-bit pixel art and tests the inputs.
+  Empyr - Step 2: One town
+  ------------------------
+  The first playable version: one tile, one town.
 
-  - Left/right buttons move the selection brackets between plots.
-  - The third button shows the name of the selected plot.
-  - Tapping the screen selects the plot you touched.
-  - Every press shows its GPIO number in the status bar, so we can
-    learn which physical button is which.
+  How to play
+  - Left / right buttons (or a tap) select a plot.
+  - Middle button, or tapping the selected plot again, opens the build
+    menu on an empty plot, or shows what a building is doing.
+  - Time passes on its own: one tick per second.
+  - Farms make food, lumber camps make materials, libraries make
+    knowledge. Each needs one worker. People eat food; with spare food
+    the town grows, up to its housing limit. Houses raise that limit.
+  - A "z" in a building's corner means it has no worker.
 
-  Wireless updates (so new versions can come from a phone):
+  Wireless updates
   - First start: the board makes a Wi-Fi network called EMPYR-SETUP.
     Join it from a phone and pick your home Wi-Fi.
-  - After that, open http://empyr.local on a phone on the same Wi-Fi.
-    That page can install a new version from a file, or from an
-    update address (a GitHub release link).
-  - Hold the right-hand button (GPIO 4) while plugging in to forget
-    the saved Wi-Fi.
+  - After that, open http://empyr.local on a phone on the same Wi-Fi to
+    install new versions.
+  - Hold the right button (GPIO 4) while plugging in to forget the
+    saved Wi-Fi.
 
   Board:   Waveshare ESP32-S3-Touch-LCD-1.54
   Library: "GFX Library for Arduino" by Moon On Our Nation (v1.6.0)
-  Partition scheme must have room for updates:
-           "16M Flash (3MB APP/9.9MB FATFS)"
-  Pins come from Waveshare's own examples for this board.
+  Partition scheme: "16M Flash (3MB APP/9.9MB FATFS)"
+  Buttons: left = GPIO 0, middle = GPIO 5, right = GPIO 4.
 */
 
 #include <Arduino_GFX_Library.h>
@@ -35,8 +37,9 @@
 #include <Preferences.h>
 #include <Update.h>
 #include <HTTPUpdate.h>
+#include "sprites.h"
 
-#define EMPYR_VERSION "0.3.0"
+#define EMPYR_VERSION "0.4.0"
 
 // ---------- Board pins ----------
 #define PIN_LCD_DC    45
@@ -46,9 +49,10 @@
 #define PIN_LCD_RST   40
 #define PIN_LCD_BL    46
 
-#define PIN_BTN_BOOT   0   // moves selection left
-#define PIN_BTN_PWR    5   // shows the plot's name
-#define PIN_BTN_PLUS   4   // moves selection right
+#define PIN_BTN_LEFT   0
+#define PIN_BTN_MIDDLE 5
+#define PIN_BTN_RIGHT  4
+#define PIN_BTN_PLUS   PIN_BTN_RIGHT  // name used by the Wi-Fi code
 
 #define PIN_BAT_HOLD   2   // keeps the board on when running from a battery
 
@@ -71,51 +75,65 @@ const int GRID_X = 4;
 const int GRID_Y = 8;
 const int PLOT = 12;
 
-// ---------- Sprites: 12 x 12, '#' = ink ----------
-const char *S_GRASS[12] = {"............", "............", "..#.....#...", ".#.#...#.#..", "............", "............", ".....#......", "....#.#.....", "............", "..#......#..", ".#.#....#.#.", "............"};
-const char *S_RIVER[12] = {"............", ".##....##...", "#..#..#..#..", "....##....##", "............", "..##....##..", ".#..#..#..#.", "#....##....#", "............", ".##....##...", "#..#..#..#..", "....##....##"};
-const char *S_FOREST[12] = {"............", "...#........", "..###.......", ".#####...#..", "..###...###.", ".#####.#####", "#######.###.", "...#...#####", "...#....#...", "...#....#...", "............", "............"};
-const char *S_HILLS[12] = {"............", "............", "............", "....###.....", "...#...#....", "..#.....#...", ".#...###.#..", "#...#...#.#.", "...#.....#.#", "..#.......#.", "............", "............"};
-const char *S_MOUNTAIN[12] = {".....#......", "....###.....", "...##.##....", "...#...#....", "..#..#..#...", "..#.#.#.#...", ".#.......#..", ".#..#....#..", "#..#.#....#.", "#.#...#...#.", "############", "............"};
-const char *S_TOWN[12] = {"......##....", "......###...", "......#.....", "..#.#.#.#.#.", "..#########.", "...#.....#..", "...#.#.#.#..", "...#.....#..", "...#..#..#..", "...#.###.#..", "..#########.", "............"};
-const char *S_HOUSE[12] = {"............", "............", ".....##.....", "....#..#....", "...#....#...", "..#......#..", ".##########.", "..#......#..", "..#.##.#.#..", "..#....#.#..", "..########..", "............"};
-const char *S_FARM[12] = {"............", "#.#.#.#.#.#.", "############", "............", ".#.#.#.#.#.#", "############", "............", "#.#.#.#.#.#.", "############", "............", ".#.#.#.#.#.#", "############"};
-const char *S_LUMBER[12] = {"............", "..##........", ".####.......", ".###........", "..#.#.......", ".....#......", "......#.....", "............", ".#########..", "#.#.......#.", ".#########..", "............"};
-const char *S_LIBRARY[12] = {"............", "......#.....", "....#####...", "..#########.", "............", "..#.#.#.#.#.", "..#.#.#.#.#.", "..#.#.#.#.#.", "..#.#.#.#.#.", "............", ".###########", "............"};
-const char *S_WORKER[12] = {"............", "............", "............", ".....##.....", ".....##.....", "....####....", "...#.##.#...", ".....##.....", "....#..#....", "....#..#....", "............", "............"};
-const char *S_SOLDIER[12] = {"............", ".........#..", ".....##..#..", ".....##..#..", "....######..", "...#.##..#..", ".....##..#..", "....#..#.#..", "....#..#....", "............", "............", "............"};
-const char *S_BRACKET[12] = {"###......###", "#..........#", "#..........#", "............", "............", "............", "............", "............", "............", "#..........#", "#..........#", "###......###"};
+// ---------- Game rules ----------
+// Everything below is in hundredths, so 50 means 0.5 per tick.
+enum Terrain { T_GRASS, T_RIVER, T_FOREST, T_HILLS, T_MOUNTAIN };
+enum Building { B_NONE, B_TOWN, B_HOUSE, B_FARM, B_LUMBER, B_LIBRARY };
 
-enum Kind { GRASS, RIVER, FOREST, HILLS, MOUNTAIN, TOWN, HOUSE, FARM, LUMBER, LIBRARY, WORKER, SOLDIER };
-const char **SPRITES[] = {S_GRASS, S_RIVER, S_FOREST, S_HILLS, S_MOUNTAIN, S_TOWN, S_HOUSE, S_FARM, S_LUMBER, S_LIBRARY, S_WORKER, S_SOLDIER};
-const char *NAMES[] = {"GRASSLAND", "RIVER", "FOREST", "HILLS", "MOUNTAIN", "TOWN CENTER", "HOUSE", "FARM", "LUMBER CAMP", "LIBRARY", "WORKER", "SOLDIER"};
+const char *TERRAIN_NAMES[] = {"GRASSLAND", "RIVER", "FOREST", "HILLS", "MOUNTAIN"};
+const char *BUILDING_NAMES[] = {"", "TOWN CENTER", "HOUSE", "FARM", "LUMBER CAMP", "LIBRARY"};
+const char *BUILDING_SHORT[] = {"", "TOWN", "HOUSE", "FARM", "CAMP", "LIBRARY"};
+const int BUILD_COST[] = {0, 0, 10, 8, 6, 15};        // materials
+const int BUILD_TICKS[] = {0, 0, 12, 8, 8, 16};       // ticks with a worker on it
 
-const uint8_t MAP[6][6] = {
-  {FOREST, FOREST, GRASS,  HILLS,   HILLS,  MOUNTAIN},
-  {FOREST, LUMBER, GRASS,  WORKER,  HILLS,  MOUNTAIN},
-  {GRASS,  HOUSE,  TOWN,   HOUSE,   GRASS,  HILLS},
-  {RIVER,  FARM,   WORKER, LIBRARY, GRASS,  GRASS},
-  {RIVER,  FARM,   FARM,   GRASS,   FOREST, FOREST},
-  {RIVER,  RIVER,  GRASS,  SOLDIER, FOREST, GRASS},
+const unsigned long TICK_MS = 1000;   // one tick per second for now
+const long FOOD_PER_FARM = 50;        // on grassland
+const long FOOD_PER_RIVER_FARM = 80;
+const long MATERIALS_PER_CAMP = 40;
+const long KNOWLEDGE_PER_LIBRARY = 20;
+const long TOWN_FOOD = 10, TOWN_MATERIALS = 10, TOWN_KNOWLEDGE = 5;
+const long FOOD_EATEN_PER_PERSON = 10;
+const long FOOD_TO_GROW = 2000;       // need 20 food stored to grow
+const long FOOD_COST_OF_PERSON = 1000;
+const int TICKS_TO_GROW = 15;
+const int TICKS_TO_STARVE = 20;
+const int BASE_HOUSING = 5, HOUSING_PER_HOUSE = 4;
+
+const uint8_t START_TERRAIN[6][6] = {
+  {T_FOREST, T_FOREST, T_GRASS, T_HILLS, T_HILLS, T_MOUNTAIN},
+  {T_FOREST, T_FOREST, T_GRASS, T_GRASS, T_HILLS, T_MOUNTAIN},
+  {T_GRASS,  T_GRASS,  T_GRASS, T_GRASS, T_GRASS, T_HILLS},
+  {T_RIVER,  T_GRASS,  T_GRASS, T_GRASS, T_GRASS, T_GRASS},
+  {T_RIVER,  T_GRASS,  T_GRASS, T_GRASS, T_FOREST, T_FOREST},
+  {T_RIVER,  T_RIVER,  T_GRASS, T_GRASS, T_FOREST, T_GRASS},
 };
 
-// ---------- Status bar icons (5 x 5) and digits (3 x 5) ----------
-const char *I_FOOD[5] = {"..#..", ".###.", "..#..", ".###.", "..#.."};
-const char *I_MATERIALS[5] = {"#####", "#.#.#", "#####", ".#.#.", "#####"};
-const char *I_KNOWLEDGE[5] = {"##.##", "#.#.#", "#.#.#", "#.#.#", "##.##"};
-const char *I_PEOPLE[5] = {"..#..", ".###.", "..#..", ".#.#.", ".#.#."};
-const char *I_SPEED[5] = {"#..#...", ".#..#..", "..#..#.", ".#..#..", "#..#..."};
-const char *DIGITS[10][5] = {
-  {"###", "#.#", "#.#", "#.#", "###"}, {".#.", "##.", ".#.", ".#.", "###"},
-  {"###", "..#", "###", "#..", "###"}, {"###", "..#", ".##", "..#", "###"},
-  {"#.#", "#.#", "###", "..#", "..#"}, {"###", "#..", "###", "..#", "###"},
-  {"###", "#..", "###", "#.#", "###"}, {"###", "..#", "..#", ".#.", ".#."},
-  {"###", "#.#", "###", "#.#", "###"}, {"###", "#.#", "###", "..#", "###"},
+// ---------- Game state ----------
+struct Plot {
+  uint8_t terrain;
+  uint8_t building;
+  uint8_t progress;   // construction ticks done
+  bool built;
+  bool worked;        // has a worker this tick
 };
 
-// ---------- State ----------
-int selected = 3 * 6 + 4;        // plot index 0..35 (row * 6 + col)
-unsigned long messageUntil = 0;  // when a status-bar message expires
+Plot plots[36];
+long food, materials, knowledge;  // hundredths
+int people;
+int growCounter = 0, starveCounter = 0;
+unsigned long lastTick = 0;
+unsigned long tickCount = 0;
+
+// ---------- Screen state ----------
+int selected = 2 * 6 + 2;         // plot index 0..35 (row * 6 + col)
+unsigned long messageUntil = 0;   // when a status-bar message expires
+
+// Build menu
+bool menuOpen = false;
+int menuItems[5];   // building kinds, -1 = cancel
+int menuCount = 0;
+int menuIndex = 0;
+const int MENU_X = 12, MENU_Y = 84, MENU_W = 216, MENU_ROW = 24;
 
 // Buttons pull their pin LOW when pressed. (Declared up here so Arduino
 // knows the Button type before any function uses it.)
@@ -124,8 +142,10 @@ struct Button {
   bool wasDown;
   unsigned long changedAt;
 };
-Button buttons[3] = {{PIN_BTN_BOOT, false, 0}, {PIN_BTN_PWR, false, 0}, {PIN_BTN_PLUS, false, 0}};
+Button buttons[3] = {{PIN_BTN_LEFT, false, 0}, {PIN_BTN_MIDDLE, false, 0}, {PIN_BTN_RIGHT, false, 0}};
+bool wasTouching = false;
 
+// ---------- Drawing ----------
 // Draw a sprite: each run of '#' in a row becomes one filled rectangle.
 void blit(const char *const rows[], int height, int ox, int oy) {
   for (int y = 0; y < height; y++) {
@@ -145,19 +165,20 @@ void blit(const char *const rows[], int height, int ox, int oy) {
   }
 }
 
-void drawNumber(int value, int ox, int oy) {
+void drawNumber(long value, int ox, int oy) {
+  if (value < 0) value = 0;
+  if (value > 999) value = 999;
   char text[6];
-  snprintf(text, sizeof(text), "%d", value);
+  snprintf(text, sizeof(text), "%ld", value);
   for (int i = 0; text[i]; i++) blit(DIGITS[text[i] - '0'], 5, ox + i * 4, oy);
 }
 
 void drawStatusBar() {
   gfx->fillRect(0, 0, 240, 7 * PX, BG);
-  blit(I_FOOD, 5, 4, 1);       drawNumber(42, 10, 1);
-  blit(I_MATERIALS, 5, 20, 1); drawNumber(18, 26, 1);
-  blit(I_KNOWLEDGE, 5, 36, 1); drawNumber(7, 42, 1);
-  blit(I_PEOPLE, 5, 48, 1);    drawNumber(12, 54, 1);
-  blit(I_SPEED, 5, 69, 1);
+  blit(I_FOOD, 5, 4, 1);       drawNumber(food / 100, 10, 1);
+  blit(I_MATERIALS, 5, 23, 1); drawNumber(materials / 100, 29, 1);
+  blit(I_KNOWLEDGE, 5, 42, 1); drawNumber(knowledge / 100, 48, 1);
+  blit(I_PEOPLE, 5, 61, 1);    drawNumber(people, 67, 1);
 }
 
 void showMessage(const char *text, unsigned long ms = 1500) {
@@ -169,13 +190,47 @@ void showMessage(const char *text, unsigned long ms = 1500) {
   messageUntil = millis() + ms;
 }
 
+const char *const *buildingSprite(int kind) {
+  switch (kind) {
+    case B_TOWN: return S_TOWN;
+    case B_HOUSE: return S_HOUSE;
+    case B_FARM: return S_FARM;
+    case B_LUMBER: return S_LUMBER;
+    case B_LIBRARY: return S_LIBRARY;
+  }
+  return S_GRASS;
+}
+
+const char *const *terrainSprite(int terrain) {
+  switch (terrain) {
+    case T_RIVER: return S_RIVER;
+    case T_FOREST: return S_FOREST;
+    case T_HILLS: return S_HILLS;
+    case T_MOUNTAIN: return S_MOUNTAIN;
+  }
+  return S_GRASS;
+}
+
+bool needsWorker(int kind) {
+  return kind == B_FARM || kind == B_LUMBER || kind == B_LIBRARY;
+}
+
 void drawPlot(int index) {
-  int col = index % 6;
-  int row = index / 6;
-  int ox = GRID_X + col * PLOT;
-  int oy = GRID_Y + row * PLOT;
+  if (menuOpen) return;  // the menu covers the map
+  Plot &p = plots[index];
+  int ox = GRID_X + (index % 6) * PLOT;
+  int oy = GRID_Y + (index / 6) * PLOT;
   gfx->fillRect(ox * PX, oy * PX, PLOT * PX, PLOT * PX, BG);
-  blit(SPRITES[MAP[row][col]], 12, ox, oy);
+  if (p.building == B_NONE) {
+    blit(terrainSprite(p.terrain), 12, ox, oy);
+  } else if (!p.built) {
+    blit(S_SCAFFOLD, 12, ox, oy);
+    int done = p.progress * 10 / BUILD_TICKS[p.building];  // 0..10 art pixels
+    gfx->fillRect((ox + 1) * PX, (oy + 11) * PX, done * PX, PX, INK);
+  } else {
+    blit(buildingSprite(p.building), 12, ox, oy);
+    if (needsWorker(p.building) && !p.worked) blit(S_IDLE, 12, ox, oy);
+  }
   if (index == selected) blit(S_BRACKET, 12, ox, oy);
 }
 
@@ -193,7 +248,210 @@ void drawEverything() {
   for (int i = 0; i < 36; i++) drawPlot(i);
 }
 
-// ---------- Buttons ----------
+// ---------- Game ----------
+void newGame() {
+  for (int i = 0; i < 36; i++) {
+    plots[i] = {START_TERRAIN[i / 6][i % 6], B_NONE, 0, false, false};
+  }
+  plots[2 * 6 + 2].building = B_TOWN;
+  plots[2 * 6 + 2].built = true;
+  food = 2000;
+  materials = 1500;
+  knowledge = 0;
+  people = 3;
+  growCounter = starveCounter = 0;
+  tickCount = 0;
+}
+
+int housing() {
+  int houses = 0;
+  for (auto &p : plots) {
+    if (p.building == B_HOUSE && p.built) houses++;
+  }
+  return BASE_HOUSING + houses * HOUSING_PER_HOUSE;
+}
+
+// Hands out workers: farms first, then building sites, then camps, then
+// libraries. Returns how many people are left idle.
+int assignWorkers() {
+  int free = people;
+  for (auto &p : plots) p.worked = false;
+  // Order of who gets a worker first.
+  for (int pass = 0; pass < 4; pass++) {
+    for (auto &p : plots) {
+      if (free == 0) return 0;
+      bool wants = false;
+      if (pass == 0) wants = p.built && p.building == B_FARM;
+      if (pass == 1) wants = p.building != B_NONE && !p.built;
+      if (pass == 2) wants = p.built && p.building == B_LUMBER;
+      if (pass == 3) wants = p.built && p.building == B_LIBRARY;
+      if (wants) {
+        p.worked = true;
+        free--;
+      }
+    }
+  }
+  return free;
+}
+
+void gameTick() {
+  tickCount++;
+  bool wasWorked[36];
+  for (int i = 0; i < 36; i++) wasWorked[i] = plots[i].worked;
+  assignWorkers();
+
+  food += TOWN_FOOD;
+  materials += TOWN_MATERIALS;
+  knowledge += TOWN_KNOWLEDGE;
+
+  for (int i = 0; i < 36; i++) {
+    Plot &p = plots[i];
+    if (!p.worked) continue;
+    if (!p.built) {
+      p.progress++;
+      if (p.progress >= BUILD_TICKS[p.building]) {
+        p.built = true;
+        char text[24];
+        snprintf(text, sizeof(text), "%s BUILT", BUILDING_SHORT[p.building]);
+        showMessage(text);
+      }
+      drawPlot(i);
+      continue;
+    }
+    if (p.building == B_FARM) food += (p.terrain == T_RIVER) ? FOOD_PER_RIVER_FARM : FOOD_PER_FARM;
+    if (p.building == B_LUMBER) materials += MATERIALS_PER_CAMP;
+    if (p.building == B_LIBRARY) knowledge += KNOWLEDGE_PER_LIBRARY;
+  }
+  for (int i = 0; i < 36; i++) {
+    if (plots[i].worked != wasWorked[i]) drawPlot(i);
+  }
+
+  food -= people * FOOD_EATEN_PER_PERSON;
+
+  if (food <= 0) {
+    food = 0;
+    growCounter = 0;
+    if (++starveCounter >= TICKS_TO_STARVE && people > 1) {
+      people--;
+      starveCounter = 0;
+      showMessage("STARVING! -1", 2500);
+    }
+  } else {
+    starveCounter = 0;
+    if (food >= FOOD_TO_GROW && people < housing()) {
+      if (++growCounter >= TICKS_TO_GROW) {
+        people++;
+        food -= FOOD_COST_OF_PERSON;
+        growCounter = 0;
+        showMessage("+1 PERSON");
+      }
+    } else {
+      growCounter = 0;
+    }
+  }
+
+  if (!messageUntil) drawStatusBar();
+}
+
+// ---------- Build menu ----------
+bool canBuildOn(int kind, int terrain) {
+  if (kind == B_FARM) return terrain == T_GRASS || terrain == T_RIVER;
+  if (kind == B_LUMBER) return terrain == T_FOREST;
+  if (kind == B_HOUSE || kind == B_LIBRARY) return terrain == T_GRASS;
+  return false;
+}
+
+void drawMenu() {
+  gfx->fillRect(MENU_X - 4, MENU_Y - 4, MENU_W + 8, 24 + menuCount * MENU_ROW + 12, BG);
+  gfx->drawRect(MENU_X - 4, MENU_Y - 4, MENU_W + 8, 24 + menuCount * MENU_ROW + 12, INK);
+  gfx->drawRect(MENU_X - 2, MENU_Y - 2, MENU_W + 4, 24 + menuCount * MENU_ROW + 8, INK);
+  gfx->setTextSize(2);
+  gfx->setTextColor(INK);
+  gfx->setCursor(MENU_X + 6, MENU_Y + 4);
+  gfx->print("BUILD   MATERIALS");
+  for (int i = 0; i < menuCount; i++) {
+    int y = MENU_Y + 24 + i * MENU_ROW;
+    bool on = (i == menuIndex);
+    gfx->fillRect(MENU_X, y, MENU_W, MENU_ROW - 2, on ? INK : BG);
+    gfx->setTextColor(on ? BG : INK);
+    gfx->setCursor(MENU_X + 6, y + 3);
+    int kind = menuItems[i];
+    if (kind < 0) {
+      gfx->print("CANCEL");
+    } else {
+      char text[24];
+      snprintf(text, sizeof(text), "%-12s%4d", BUILDING_NAMES[kind], BUILD_COST[kind]);
+      gfx->print(text);
+    }
+  }
+}
+
+void closeMenu() {
+  menuOpen = false;
+  drawEverything();
+}
+
+void openMenuOrInfo() {
+  Plot &p = plots[selected];
+  char text[24];
+  if (p.building != B_NONE && !p.built) {
+    snprintf(text, sizeof(text), "BUILDING %d%%", p.progress * 100 / BUILD_TICKS[p.building]);
+    showMessage(text, 2000);
+    return;
+  }
+  if (p.building == B_TOWN) {
+    snprintf(text, sizeof(text), "PEOPLE %d/%d", people, housing());
+    showMessage(text, 2500);
+    return;
+  }
+  if (p.building == B_HOUSE) {
+    snprintf(text, sizeof(text), "HOUSE: ROOM +%d", HOUSING_PER_HOUSE);
+    showMessage(text, 2000);
+    return;
+  }
+  if (p.building != B_NONE) {
+    snprintf(text, sizeof(text), "%s: %s", BUILDING_SHORT[p.building], p.worked ? "WORKING" : "NO WORKER");
+    showMessage(text, 2000);
+    return;
+  }
+  menuCount = 0;
+  const int order[] = {B_FARM, B_LUMBER, B_HOUSE, B_LIBRARY};
+  for (int kind : order) {
+    if (canBuildOn(kind, p.terrain)) menuItems[menuCount++] = kind;
+  }
+  if (menuCount == 0) {
+    showMessage("CAN'T BUILD HERE");
+    return;
+  }
+  menuItems[menuCount++] = -1;  // cancel
+  menuIndex = 0;
+  menuOpen = true;
+  drawMenu();
+}
+
+void confirmMenu() {
+  int kind = menuItems[menuIndex];
+  if (kind < 0) {
+    closeMenu();
+    return;
+  }
+  if (materials < BUILD_COST[kind] * 100L) {
+    char text[24];
+    snprintf(text, sizeof(text), "NEED %d MATERIALS", BUILD_COST[kind]);
+    closeMenu();
+    showMessage(text, 2000);
+    return;
+  }
+  materials -= BUILD_COST[kind] * 100L;
+  Plot &p = plots[selected];
+  p.building = kind;
+  p.built = false;
+  p.progress = 0;
+  closeMenu();
+  showMessage("BUILDING...");
+}
+
+// ---------- Inputs ----------
 // Returns true once per press (buttons pull the pin LOW).
 bool pressed(Button &b) {
   bool down = digitalRead(b.pin) == LOW;
@@ -205,10 +463,7 @@ bool pressed(Button &b) {
   return false;
 }
 
-// ---------- Touch (CST816S) ----------
-bool wasTouching = false;
-
-// Reads one touch point. Returns false when nothing is touching.
+// Reads one touch point (CST816S). Returns false when nothing is touching.
 bool readTouch(int &x, int &y) {
   Wire.beginTransmission(TOUCH_ADDR);
   Wire.write(0x02);
@@ -491,14 +746,23 @@ void setup() {
   pinMode(PIN_LCD_BL, OUTPUT);
   digitalWrite(PIN_LCD_BL, HIGH);
 
+  newGame();
   drawEverything();
   Serial.printf("Empyr %s\n", EMPYR_VERSION);
   startWifi();
+  lastTick = millis();
+}
+
+// Which plot is under a touch point, or -1.
+int plotAt(int tx, int ty) {
+  if (tx < GRID_X * PX || ty < GRID_Y * PX) return -1;
+  int col = (tx - GRID_X * PX) / (PLOT * PX);
+  int row = (ty - GRID_Y * PX) / (PLOT * PX);
+  if (col < 0 || col > 5 || row < 0 || row > 5) return -1;
+  return row * 6 + col;
 }
 
 void loop() {
-  char text[24];
-
   if (setupMode) dns.processNextRequest();
   server.handleClient();
   if (pendingOnlineUpdate) {
@@ -506,52 +770,58 @@ void loop() {
     runOnlineUpdate();
   }
 
-  int tx, ty;
+  int tx = 0, ty = 0;
   bool touching = readTouch(tx, ty);
   bool newTouch = touching && !wasTouching;
   wasTouching = touching;
+  bool left = pressed(buttons[0]);
+  bool middle = pressed(buttons[1]);
+  bool right = pressed(buttons[2]);
 
   // While the Wi-Fi setup instructions are showing, any button or tap
-  // goes back to the tile. The setup network stays up in the background.
+  // goes back to the game. The setup network stays up in the background.
   if (setupScreen) {
-    bool any = newTouch;
-    for (auto &b : buttons) any = pressed(b) || any;
-    if (any) {
+    if (left || middle || right || newTouch) {
       setupScreen = false;
       drawEverything();
+      lastTick = millis();
     }
     delay(10);
     return;
   }
 
-  if (pressed(buttons[0])) {
-    selectPlot((selected + 35) % 36);
-    showMessage("GPIO 0  <");
-    Serial.println("Button GPIO 0: move left");
-  }
-  if (pressed(buttons[2])) {
-    selectPlot((selected + 1) % 36);
-    showMessage("GPIO 4  >");
-    Serial.println("Button GPIO 4: move right");
-  }
-  if (pressed(buttons[1])) {
-    const char *name = NAMES[MAP[selected / 6][selected % 6]];
-    snprintf(text, sizeof(text), "%s", name);
-    showMessage(text);
-    Serial.printf("Button GPIO 5: %s\n", name);
+  if (menuOpen) {
+    if (left) { menuIndex = (menuIndex + menuCount - 1) % menuCount; drawMenu(); }
+    if (right) { menuIndex = (menuIndex + 1) % menuCount; drawMenu(); }
+    if (middle) confirmMenu();
+    if (newTouch) {
+      int rowTop = MENU_Y + 24;
+      if (tx >= MENU_X && tx < MENU_X + MENU_W && ty >= rowTop && ty < rowTop + menuCount * MENU_ROW) {
+        menuIndex = (ty - rowTop) / MENU_ROW;
+        confirmMenu();
+      } else {
+        closeMenu();
+      }
+    }
+  } else {
+    if (left) selectPlot((selected + 35) % 36);
+    if (right) selectPlot((selected + 1) % 36);
+    if (middle) openMenuOrInfo();
+    if (newTouch) {
+      int index = plotAt(tx, ty);
+      if (index == selected) {
+        openMenuOrInfo();
+      } else if (index >= 0) {
+        selectPlot(index);
+        Plot &p = plots[index];
+        showMessage(p.building == B_NONE ? TERRAIN_NAMES[p.terrain] : BUILDING_NAMES[p.building]);
+      }
+    }
   }
 
-  if (newTouch) {
-    Serial.printf("Touch at x=%d y=%d\n", tx, ty);
-    int col = (tx - GRID_X * PX) / (PLOT * PX);
-    int row = (ty - GRID_Y * PX) / (PLOT * PX);
-    if (tx >= GRID_X * PX && ty >= GRID_Y * PX && col >= 0 && col < 6 && row >= 0 && row < 6) {
-      selectPlot(row * 6 + col);
-      showMessage(NAMES[MAP[row][col]]);
-    } else {
-      snprintf(text, sizeof(text), "TOUCH %d,%d", tx, ty);
-      showMessage(text);
-    }
+  if (millis() - lastTick >= TICK_MS) {
+    lastTick += TICK_MS;
+    gameTick();
   }
 
   if (messageUntil && millis() > messageUntil) {

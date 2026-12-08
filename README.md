@@ -5,6 +5,7 @@ A tiny real-time civilization game for the Waveshare ESP32-S3-Touch-LCD-1.54.
 ## Files
 
 - `Empyr/Empyr.ino`: the game.
+- `Empyr/sprites.h`: the 1-bit pixel art.
 - `.github/workflows/build.yml`: compiles the game on every push and publishes it as the latest release.
 
 ## Release files
