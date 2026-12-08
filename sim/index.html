@@ -84,7 +84,7 @@ label.chk input{width:22px;height:22px;accent-color:var(--acc)}
 .log{list-style:none;margin:0;padding:0;max-height:220px;overflow:auto;font-size:14px}
 .log li{display:flex;gap:10px;padding:4px 0;border-bottom:1px solid #26251f}
 .log b{color:var(--mute);font-weight:400;min-width:5.5em;font-variant-numeric:tabular-nums}
-.log li.bad{color:#ff8577}.log li.good{color:#f0b93a}
+.log li.bad{color:#ffd23f}.log li.good{color:#7fd18b}
 </style>
 <div class="side">
 <div class="card">
@@ -182,7 +182,8 @@ Object.assign(F, {",":"..... ..... ..... ..... .##.. ..#.. .#...","(":"...#. ..#
 const FB = {};
 for (const k in F) FB[k] = F[k].split(' ').map(r => parseInt(r.replace(/#/g, '1').replace(/\./g, '0'), 2));
 const MAX_CATCHUP = 1440, MAX_EVENTS = 40;
-const GOLD = '#f0b93a', RED = '#ff8577', DIMC = '#8a867a';
+const GOLD = '#f0b93a', DIMC = '#8a867a';
+const GOOD = '#7fd18b', BAD = '#ffd23f';  // good news green, problems yellow
 const SPEED_NAMES = ['IDLE', 'WATCHING', 'ENGAGED'];
 const SPEED_ICON = [["....#..",".....#.","......#",".....#.","....#.."],["..#.#..","...#.#.","....#.#","...#.#.","..#.#.."],["#.#.#..",".#.#.#.","..#.#.#",".#.#.#.","#.#.#.."]];
 
@@ -192,7 +193,7 @@ const say = (text, ms = 1500, color = INK) => { if (!quiet && !cr.open) msg = {t
 // ---------- Events (same as the firmware) ----------
 const EV = {NEWGAME:0, AWAY:1, BUILT:2, GREW:3, STARVED:4, FOOD_OUT:5, FULL:6, KNOWLEDGE:7, END:8};
 const mood = k => (k === EV.BUILT || k === EV.GREW || k === EV.KNOWLEDGE || k === EV.END) ? 1 : (k === EV.STARVED || k === EV.FOOD_OUT || k === EV.FULL) ? -1 : 0;
-const moodColor = m => m > 0 ? GOLD : m < 0 ? RED : INK;
+const moodColor = m => m > 0 ? GOOD : m < 0 ? BAD : INK;
 function duration(m) {
   const d = Math.floor(m / 1440), h = Math.floor(m / 60) % 24, mi = m % 60, pl = (n, w) => n + ' ' + w + (n === 1 ? '' : 'S');
   return d > 0 ? pl(d, 'DAY') + ' ' + pl(h, 'HOUR') : h > 0 ? pl(h, 'HOUR') + (mi ? ' ' + pl(mi, 'MINUTE') : '') : pl(mi, 'MINUTE');
@@ -318,9 +319,9 @@ function openMenuOrInfo() {
   if (p.b !== NONE && !p.built) return say("BUILDING " + Math.floor(p.prog * 100 / btime(p.b)) + "%", 2000);
   if (p.b === TOWN) return say("PEOPLE " + G.people + "/" + housing(), 2500);
   if (p.b === HOUSE) return say("HOUSE: ROOM +" + Math.round(T.perHouse), 2000);
-  if (p.b !== NONE) return say(BSHORT[p.b] + ": " + (p.worked ? "WORKING" : "NO WORKER"), 2000);
+  if (p.b !== NONE) return say(BSHORT[p.b] + ": " + (p.worked ? "WORKING" : "NO WORKER"), 2000, p.worked ? INK : BAD);
   const items = [FARM, LUMBER, HOUSE, LIBRARY].filter(k => canBuild(k, p.t));
-  if (!items.length) return say("CAN'T BUILD HERE");
+  if (!items.length) return say("CAN'T BUILD HERE", 1500, BAD);
   items.push(-1);
   menu = {items, i: 0};
 }
@@ -328,7 +329,7 @@ function confirmMenu() {
   const k = menu.items[menu.i];
   menu = null;
   if (k < 0) return;
-  if (G.mat < h(cost(k))) return say("NEED " + cost(k) + " MATERIALS", 2000);
+  if (G.mat < h(cost(k))) return say("NEED " + cost(k) + " MATERIALS", 2000, BAD);
   G.mat -= h(cost(k));
   const p = G.plots[sel]; p.b = k; p.built = false; p.prog = 0;
   say("BUILDING...");
@@ -357,7 +358,7 @@ function comeBack(minutes) {
 
 // ---------- Story crawl (same maths as the firmware) ----------
 const CR = {cols: 20, lineH: 10, tapeW: 120, speed: 11, horizon: -180};
-const CRGB = {bg:[14,14,12], ink:[233,228,212], gold:[240,185,58], red:[255,133,119], dim:[138,134,122]};
+const CRGB = {bg:[14,14,12], ink:[233,228,212], good:[127,209,139], bad:[255,210,63], dim:[138,134,122]};
 const cr = {open: false, lines: [], paused: false, scroll: 0};
 function crLine(t, c, center) {
   t = t.toUpperCase().slice(0, CR.cols);
@@ -377,8 +378,8 @@ function crAdd(text, c, center = false) {
     start = end;
   }
 }
-const crMood = k => { const m = mood(k); return m > 0 ? 'gold' : m < 0 ? 'red' : 'ink'; };
-const crChange = (name, a, b) => crAdd(`${name} ${a} TO ${b}`, b > a ? 'gold' : b < a ? 'red' : 'ink');
+const crMood = k => { const m = mood(k); return m > 0 ? 'good' : m < 0 ? 'bad' : 'ink'; };
+const crChange = (name, a, b) => crAdd(`${name} ${a} TO ${b}`, b > a ? 'good' : b < a ? 'bad' : 'ink');
 function crFooter() { crGap(); crGap(); crAdd("TAP: PAUSE", 'dim', true); crAdd("DRAG, L, R: SCROLL", 'dim', true); crAdd("M: PLAY", 'dim', true); }
 function buildReport() {
   cr.lines = [];
@@ -491,7 +492,7 @@ function drawEnd() {
   ctext(String(s.total), 60, GOLD, 4);
   [["PEOPLE " + G.people, s.people], ["BUILDINGS " + s.b, s.bld], ["KNOWLEDGE " + s.know, s.know], ["STORES " + s.storesRaw, s.stores]]
     .forEach(([l, v], i) => text(l.padEnd(14) + String(v).padStart(4), 12, 104 + i * 20, INK));
-  ctext(G.newBest ? "NEW BEST!" : "BEST " + getBest(), 190, G.newBest ? GOLD : DIMC);
+  ctext(G.newBest ? "NEW BEST!" : "BEST " + getBest(), 190, G.newBest ? GOOD : DIMC);
   ctext("M: NEW GAME", 214, INK);
 }
 function draw() {
