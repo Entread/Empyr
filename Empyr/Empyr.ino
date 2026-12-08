@@ -50,7 +50,7 @@
 #include "sprites.h"
 #include "crawl_font.h"
 
-#define EMPYR_VERSION "0.8.0"
+#define EMPYR_VERSION "0.8.1"
 
 // ---------- Board pins ----------
 #define PIN_LCD_DC    45
@@ -170,6 +170,7 @@ bool gameOver = false, newBest = false;
 uint8_t speedChoice = 2;      // the speed the player picked
 uint8_t curSpeed = 2;         // the speed now, after slowing down on its own
 bool dimmed = false;
+bool screenOff = false;      // backlight off from the town center; the game keeps running
 unsigned long lastInput = 0;
 
 const uint32_t MAX_CATCHUP = 1440;  // ticks played for time away (24 h at 1 a minute)
@@ -177,7 +178,7 @@ const uint32_t MAX_CATCHUP = 1440;  // ticks played for time away (24 h at 1 a m
 // ---------- Chronicle ----------
 // Everything worth telling the player is an event. The last 40 are kept
 // in a ring and saved with the game.
-enum EventKind { EV_NEWGAME, EV_AWAY, EV_BUILT, EV_GREW, EV_STARVED, EV_FOOD_OUT, EV_FULL, EV_KNOWLEDGE, EV_END, EV_AGE };
+enum EventKind { EV_NEWGAME, EV_AWAY, EV_BUILT, EV_GREW, EV_STARVED, EV_FOOD_OUT, EV_FULL, EV_KNOWLEDGE, EV_END, EV_AGE, EV_SOLD };
 struct Event {
   uint32_t tick;
   uint8_t kind;
@@ -228,7 +229,7 @@ unsigned long messageUntil = 0;   // when a status-bar message expires
 bool crawlOpen = false;           // the story crawl fills the screen
 
 // Menus: a title and up to 8 rows. Each row is an action and its argument.
-enum MenuAction { ACT_CANCEL, ACT_BUILD, ACT_AGE, ACT_NEWGAME, ACT_YES_NEWGAME };
+enum MenuAction { ACT_CANCEL, ACT_BUILD, ACT_AGE, ACT_NEWGAME, ACT_YES_NEWGAME, ACT_SELL, ACT_SCREEN_OFF };
 struct MenuItem {
   uint8_t act;
   uint8_t arg;  // building kind, age, or 1 for a "NO" cancel
@@ -462,6 +463,7 @@ void eventText(const Event &e, char *out, int size) {
     case EV_KNOWLEDGE: snprintf(out, size, "THE SCHOLARS REACHED %u KNOWLEDGE.", e.b); break;
     case EV_END: snprintf(out, size, "THE DAY ENDED WITH A SCORE OF %u.", e.b); break;
     case EV_AGE: snprintf(out, size, "THE %s AGE BEGAN.", AGE_NAMES[e.b & 3]); break;
+    case EV_SOLD: snprintf(out, size, "A %s WAS TORN DOWN FOR %u MATERIALS.", BUILDING_NAMES[e.a], e.b); break;
     default: out[0] = 0;
   }
 }
@@ -693,6 +695,11 @@ int menuTop() {
   return top < 80 ? top : 80;
 }
 
+// Selling gives back 90% of the cost, rounded.
+int sellValue(int kind) {
+  return (BUILD_COST[kind] * 9 + 5) / 10;
+}
+
 void menuLabel(const MenuItem &it, char *text, int size) {
   switch (it.act) {
     case ACT_BUILD: snprintf(text, size, "%-12s%4d", BUILDING_NAMES[it.arg], BUILD_COST[it.arg]); break;
@@ -703,6 +710,13 @@ void menuLabel(const MenuItem &it, char *text, int size) {
       break;
     }
     case ACT_NEWGAME: snprintf(text, size, "NEW GAME"); break;
+    case ACT_SCREEN_OFF: snprintf(text, size, "SCREEN OFF"); break;
+    case ACT_SELL: {
+      char value[8];
+      snprintf(value, sizeof(value), "+%d", sellValue(it.arg));
+      snprintf(text, size, "%-12s%4s", "SELL", value);
+      break;
+    }
     case ACT_YES_NEWGAME: snprintf(text, size, "YES, NEW GAME"); break;
     default: snprintf(text, size, it.arg ? "NO" : "CANCEL");
   }
@@ -748,9 +762,20 @@ void addMenuItem(int act, int arg = 0) {
 void openMenuOrInfo() {
   Plot &p = plots[selected];
   char text[24];
-  if (p.building != B_NONE && !p.built) {
-    snprintf(text, sizeof(text), "BUILDING %d%%", p.progress / BUILD_TICKS[p.building]);
-    showMessage(text, 2000);
+  if (p.building != B_NONE && p.building != B_TOWN) {
+    // Any building but the town center: show its info, offer to sell it. CANCEL is picked first.
+    uint16_t color = INK;
+    if (!p.built) snprintf(text, sizeof(text), "BUILDING %d%%", p.progress / BUILD_TICKS[p.building]);
+    else if (p.building == B_HOUSE) snprintf(text, sizeof(text), "HOUSE: ROOM +%d", roomPerHouse());
+    else {
+      snprintf(text, sizeof(text), "%s: %s", BUILDING_SHORT[p.building], p.worked ? "WORKING" : "NO WORKER");
+      if (!p.worked) color = BAD_INK;
+    }
+    menuCount = 0;
+    addMenuItem(ACT_SELL, p.building);
+    addMenuItem(ACT_CANCEL);
+    showMenu(BUILDING_NAMES[p.building], 1);
+    showMessage(text, 2500, color);
     return;
   }
   if (p.building == B_TOWN) {
@@ -762,20 +787,11 @@ void openMenuOrInfo() {
       snprintf(text, sizeof(text), "PEOPLE %d/%d", people, housing());
       if (age < 3) addMenuItem(ACT_AGE, age + 1);
     }
+    addMenuItem(ACT_SCREEN_OFF);
     addMenuItem(ACT_NEWGAME);
     addMenuItem(ACT_CANCEL);
     showMenu("TOWN    KNOWLEDGE", 0);
     showMessage(text, 2500);
-    return;
-  }
-  if (p.building == B_HOUSE) {
-    snprintf(text, sizeof(text), "HOUSE: ROOM +%d", roomPerHouse());
-    showMessage(text, 2000);
-    return;
-  }
-  if (p.building != B_NONE) {
-    snprintf(text, sizeof(text), "%s: %s", BUILDING_SHORT[p.building], p.worked ? "WORKING" : "NO WORKER");
-    showMessage(text, 2000, p.worked ? INK : BAD_INK);
     return;
   }
   menuCount = 0;
@@ -804,6 +820,27 @@ void confirmMenu() {
   }
   if (it.act == ACT_YES_NEWGAME) {
     startOver();
+    return;
+  }
+  if (it.act == ACT_SCREEN_OFF) {
+    closeMenu();
+    screenOff = true;
+    analogWrite(PIN_LCD_BL, 0);
+    return;
+  }
+  if (it.act == ACT_SELL) {
+    Plot &p = plots[selected];
+    int value = sellValue(p.building);
+    materials += value * 100L;
+    addEvent(EV_SOLD, p.building, value);
+    p.building = B_NONE;
+    p.built = false;
+    p.worked = false;
+    p.progress = 0;
+    closeMenu();
+    snprintf(text, sizeof(text), "SOLD +%d MATERIALS", value);
+    showMessage(text, 2000, GOOD_INK);
+    saveGame();
     return;
   }
   if (it.act == ACT_AGE) {
@@ -1518,14 +1555,15 @@ bool touchMoved = false, swipeDone = false, touchSwallowed = false;
 
 void setBrightness(bool dim) {
   dimmed = dim;
-  analogWrite(PIN_LCD_BL, dim ? 40 : 255);
+  analogWrite(PIN_LCD_BL, screenOff ? 0 : dim ? 40 : 255);
 }
 
 // Any input: back to the chosen speed. Returns true if it only woke the screen.
 bool wake() {
   lastInput = millis();
-  bool was = dimmed;
-  if (dimmed) setBrightness(false);
+  bool was = dimmed || screenOff;
+  screenOff = false;
+  if (was) setBrightness(false);
   if (curSpeed != speedChoice) {
     curSpeed = speedChoice;
     drawStatusBar();
