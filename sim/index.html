@@ -208,7 +208,7 @@ let G, sel, menu = null, msg = null, rate = {f:0,m:0,k:0}, quiet = false;
 const say = (text, ms = 1500, color = INK) => { if (!quiet && !cr.open) msg = {text, until: performance.now() + ms, color}; };
 
 // ---------- Events (same as the firmware) ----------
-const EV = {NEWGAME:0, AWAY:1, BUILT:2, GREW:3, STARVED:4, FOOD_OUT:5, FULL:6, KNOWLEDGE:7, END:8, AGE:9};
+const EV = {NEWGAME:0, AWAY:1, BUILT:2, GREW:3, STARVED:4, FOOD_OUT:5, FULL:6, KNOWLEDGE:7, END:8, AGE:9, SOLD:10};
 const mood = k => (k === EV.BUILT || k === EV.GREW || k === EV.KNOWLEDGE || k === EV.END || k === EV.AGE) ? 1 : (k === EV.STARVED || k === EV.FOOD_OUT || k === EV.FULL) ? -1 : 0;
 const moodColor = m => m > 0 ? GOOD : m < 0 ? BAD : INK;
 function duration(m) {
@@ -227,6 +227,7 @@ function eventText(e) {
     case EV.KNOWLEDGE: return "THE SCHOLARS REACHED " + e.b + " KNOWLEDGE.";
     case EV.END: return "THE DAY ENDED WITH A SCORE OF " + e.b + ".";
     case EV.AGE: return "THE " + AGE_NAMES[e.b] + " AGE BEGAN.";
+    case EV.SOLD: return "A " + BNAME[e.a] + " WAS TORN DOWN FOR " + e.b + " MATERIALS.";
   }
   return "";
 }
@@ -349,7 +350,14 @@ const canBuild = (k, t) => G.age < AGE_UNLOCK[k] ? false : k === FARM ? t === GR
 // A menu is a title and a list of {label, cost, go}; the last is always CANCEL.
 function openMenuOrInfo() {
   const p = G.plots[sel];
-  if (p.b !== NONE && !p.built) return say("BUILDING " + Math.floor(p.prog * 100 / btime(p.b)) + "%", 2000);
+  if (p.b !== NONE && p.b !== TOWN) {
+    // Any building but the town center can be sold for 90% of its cost; CANCEL is picked first.
+    if (!p.built) say("BUILDING " + Math.floor(p.prog * 100 / btime(p.b)) + "%", 2500);
+    else if (p.b === HOUSE) say("HOUSE: ROOM +" + roomPerHouse(), 2500);
+    else say(BSHORT[p.b] + ": " + (p.worked ? "WORKING" : "NO WORKER"), 2500, p.worked ? INK : BAD);
+    menu = {title: BNAME[p.b], i: 1, items: [{label: "SELL", cost: "+" + sellValue(p.b), go: () => sell(sel)}, {label: "CANCEL"}]};
+    return;
+  }
   if (p.b === TOWN) {
     const items = [];
     if (G.advancing) say(AGE_NAMES[G.advancing.to] + " AGE " + Math.floor(G.advancing.prog * 100 / T.ageTime) + "%", 2500);
@@ -362,8 +370,6 @@ function openMenuOrInfo() {
     menu = {title: "TOWN    KNOWLEDGE", i: 0, items};
     return;
   }
-  if (p.b === HOUSE) return say("HOUSE: ROOM +" + roomPerHouse(), 2000);
-  if (p.b !== NONE) return say(BSHORT[p.b] + ": " + (p.worked ? "WORKING" : "NO WORKER"), 2000, p.worked ? INK : BAD);
   const ks = [FARM, LUMBER, MINE, HOUSE, LIBRARY, WORKSHOP, UNIVERSITY].filter(k => canBuild(k, p.t));
   if (!ks.length) return say(p.t === HILLS ? "MINES NEED BRONZE" : "CAN'T BUILD HERE", 1500, BAD);
   menu = {title: "BUILD   MATERIALS", i: 0, items: [...ks.map(k => ({label: BNAME[k], cost: cost(k), go: () => build(k)})), {label: "CANCEL"}]};
@@ -372,6 +378,15 @@ function confirmMenu() {
   const it = menu.items[menu.i];
   menu = null;
   if (it.go) it.go();
+}
+const sellValue = k => Math.round(cost(k) * 0.9);
+function sell(i) {
+  const p = G.plots[i], v = sellValue(p.b);
+  G.mat += h(v);
+  addEvent(EV.SOLD, p.b, v);
+  p.b = NONE; p.built = false; p.prog = 0; p.worked = false;
+  say("SOLD +" + v + " MATERIALS", 2000, GOOD);
+  saveGame();
 }
 function build(k) {
   if (G.mat < h(cost(k))) return say("NEED " + cost(k) + " MATERIALS", 2000, BAD);
