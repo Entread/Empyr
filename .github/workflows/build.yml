@@ -1,0 +1,44 @@
+name: Build Empyr
+
+# Every push to main compiles the game and publishes it as the latest
+# release. The board installs empyr.bin from there over Wi-Fi.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: arduino/setup-arduino-cli@v2
+
+      - name: Install the ESP32 core and libraries
+        run: |
+          URL=https://raw.githubusercontent.com/espressif/arduino-esp32/gh-pages/package_esp32_index.json
+          arduino-cli core update-index --additional-urls "$URL"
+          arduino-cli core install esp32:esp32@3.2.0 --additional-urls "$URL"
+          arduino-cli lib install "GFX Library for Arduino@1.6.0"
+
+      - name: Compile
+        run: |
+          arduino-cli compile \
+            --fqbn "esp32:esp32:esp32s3:CDCOnBoot=cdc,FlashSize=16M,PartitionScheme=app3M_fat9M_16MB,PSRAM=opi" \
+            --output-dir build Empyr
+          cp build/Empyr.ino.bin empyr.bin
+          cp build/Empyr.ino.merged.bin empyr-full.bin
+
+      - name: Publish as the latest release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: Empyr build ${{ github.run_number }}
+          make_latest: true
+          files: |
+            empyr.bin
+            empyr-full.bin
