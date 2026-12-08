@@ -79,8 +79,8 @@ Arduino_GFX *gfx = new Arduino_ST7789(bus, PIN_LCD_RST, 0 /* rotation */, true /
 const uint16_t INK = 0xEF3A;  // #e9e4d4, off-white
 const uint16_t BG  = 0x0861;  // #0e0e0c, near black
 const uint16_t SEL = 0xFE87;  // #ffd23f, yellow for the selected plot
-const uint16_t GOLD = 0xF5C7; // #f0b93a, good news
-const uint16_t RED  = 0xFC2E; // #ff8577, bad news
+const uint16_t GOOD_INK = 0xF5C7; // #f0b93a, good news
+const uint16_t BAD_INK  = 0xFC2E; // #ff8577, bad news
 const int PX = 3;             // one art pixel = 3 x 3 screen pixels
 
 // Layout in art pixels: an 8-pixel status bar, then a 5 x 5 grid of
@@ -327,7 +327,7 @@ int eventMood(int kind) {
 }
 
 uint16_t moodColor(int mood) {
-  return mood > 0 ? GOLD : mood < 0 ? RED : INK;
+  return mood > 0 ? GOOD_INK : mood < 0 ? BAD_INK : INK;
 }
 
 // "3 HOURS 12 MINUTES"
@@ -1146,8 +1146,8 @@ void drawCrawl() {
   // Pause sign, top right.
   if (crPaused) {
     for (int y = 8; y < 20; y++) {
-      for (int x = 222; x < 226; x++) frame[y * 240 + x] = GOLD;
-      for (int x = 229; x < 233; x++) frame[y * 240 + x] = GOLD;
+      for (int x = 222; x < 226; x++) frame[y * 240 + x] = GOOD_INK;
+      for (int x = 229; x < 233; x++) frame[y * 240 + x] = GOOD_INK;
     }
   }
   gfx->draw16bitRGBBitmap(0, 0, frame, 240, 240);
