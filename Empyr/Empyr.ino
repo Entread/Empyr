@@ -334,6 +334,7 @@ uint16_t moodColor(int mood) {
 void durationText(uint32_t minutes, char *out, int size) {
   uint32_t d = minutes / 1440, h = minutes / 60 % 24, m = minutes % 60;
   if (d > 0) snprintf(out, size, "%lu DAY%s %lu HOUR%s", (unsigned long)d, d == 1 ? "" : "S", (unsigned long)h, h == 1 ? "" : "S");
+  else if (h > 0 && m == 0) snprintf(out, size, "%lu HOUR%s", (unsigned long)h, h == 1 ? "" : "S");
   else if (h > 0) snprintf(out, size, "%lu HOUR%s %lu MINUTE%s", (unsigned long)h, h == 1 ? "" : "S", (unsigned long)m, m == 1 ? "" : "S");
   else snprintf(out, size, "%lu MINUTE%s", (unsigned long)m, m == 1 ? "" : "S");
 }
@@ -959,7 +960,7 @@ void comeBack() {
 
 // ---------- Story crawl ----------
 // A Star Wars style crawl. The text is laid out as lines of 20 letters on a
-// flat "tape", then drawn tilted away: twice the size at the bottom of the
+// flat "tape", then drawn tilted away: 1.8 times the size at the bottom of the
 // screen, smaller and fainter towards the top. Each frame is drawn into a
 // picture in memory, then sent to the screen in one go.
 const int CR_COLS = 20;             // letters per line
@@ -1105,7 +1106,7 @@ float crEnd() {
 
 void drawCrawl() {
   const float dB = 239 - CR_HORIZON;  // bottom row's distance from the horizon
-  const float D = dB / 2;             // so the bottom row is drawn at 2x
+  const float D = dB / 1.8f;          // so the bottom row is drawn at 1.8x
   const uint16_t bg = BG;
   for (int y = 0; y < 240; y++) {
     uint16_t *row = frame + y * 240;

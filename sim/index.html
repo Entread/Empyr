@@ -43,7 +43,7 @@ button,input{font:inherit;color:inherit}
 .btns button:active,.btns button.on{transform:translateY(2px);box-shadow:0 1px 0 #aaa597}
 .hint{margin:0;color:var(--mute);font-size:13px;text-align:center}
 </style>
-<header class="top"><h1>Empyr simulator</h1><p>Same rules as firmware <span id="ver">0.5.1</span></p></header>
+<header class="top"><h1>Empyr simulator</h1><p>Same rules as firmware <span id="ver">0.6.0</span></p></header>
 <main class="wrap">
 <section>
 <div class="dev">
@@ -60,7 +60,7 @@ button,input{font:inherit;color:inherit}
 <input type="range" id="ppi" min="80" max="220" step="0.5" aria-label="Screen pixels per inch">
 <p id="ppiText"></p>
 </div>
-<p class="hint" style="margin-top:12px">Real size shows the screen at 27.7 mm across, like the 1.54-inch board. Tap a plot to select it, tap again to build. Buttons: L and R move, M builds or shows info. On a keyboard use the arrow keys and Enter.</p>
+<p class="hint" style="margin-top:12px">Real size shows the screen at 27.7 mm across, like the 1.54-inch board. Tap a plot to select it, tap again to build. Buttons: L and R move, M builds or shows info. Swipe down from the top edge for the chronicle. In the crawl: tap pauses, drag or L/R scrolls, M goes back to the game. On a keyboard use the arrow keys and Enter.</p>
 </section>
 <style>
 .side{display:flex;flex-direction:column;gap:16px}
@@ -81,7 +81,7 @@ button,input{font:inherit;color:inherit}
 .log{list-style:none;margin:0;padding:0;max-height:220px;overflow:auto;font-size:14px}
 .log li{display:flex;gap:10px;padding:4px 0;border-bottom:1px solid #26251f}
 .log b{color:var(--mute);font-weight:400;min-width:5.5em;font-variant-numeric:tabular-nums}
-.log li.bad{color:#ff8a70}
+.log li.bad{color:#ff8577}.log li.good{color:#f0b93a}
 </style>
 <div class="side">
 <div class="card">
@@ -98,7 +98,13 @@ button,input{font:inherit;color:inherit}
 <dl class="stats" id="stats"></dl>
 </div>
 <div class="card">
-<h2>Event log</h2>
+<h2>Coming back</h2>
+<p class="hint" style="text-align:left;margin:0 0 10px">Pretend the board was off. Time away plays at Idle speed, one tick a minute, up to 24 hours, then the story crawl shows what happened. This page also saves your game, so closing it and coming back later works like the board.</p>
+<div class="row" id="away"><button class="act" data-m="10">10 min</button><button class="act" data-m="60">1 hour</button><button class="act" data-m="480">8 hours</button><button class="act" data-m="1440">1 day</button><button class="act" data-m="-1">No Wi-Fi</button></div>
+<div class="row" style="margin-top:8px"><button class="act" id="chron">Open chronicle</button><span class="hint" style="text-align:left">or swipe down from the top of the screen</span></div>
+</div>
+<div class="card">
+<h2>Chronicle</h2>
 <ul class="log" id="log"></ul>
 </div>
 <style>
@@ -146,7 +152,7 @@ const F = {A:".###. #...# #...# ##### #...# #...# #...#",B:"####. #...# #...# ##
 "0":".###. #...# #..## #.#.# ##..# #...# .###.","1":"..#.. .##.. ..#.. ..#.. ..#.. ..#.. .###.","2":".###. #...# ....# ...#. ..#.. .#... #####","3":"##### ...#. ..#.. ...#. ....# #...# .###.","4":"...#. ..##. .#.#. #..#. ##### ...#. ...#.","5":"##### #.... ####. ....# ....# #...# .###.","6":"..##. .#... #.... ####. #...# #...# .###.","7":"##### ....# ...#. ..#.. .#... .#... .#...","8":".###. #...# #...# .###. #...# #...# .###.","9":".###. #...# #...# .#### ....# ...#. .##..",
 "!":"..#.. ..#.. ..#.. ..#.. ..#.. ..... ..#..","-":"..... ..... ..... ##### ..... ..... .....","+":"..... ..#.. ..#.. ##### ..#.. ..#.. .....","%":"##... ##..# ...#. ..#.. .#... #..## ...##","/":"..... ....# ...#. ..#.. .#... #.... .....",":":"..... .##.. .##.. ..... .##.. .##.. .....","'":".##.. ..#.. .#... ..... ..... ..... .....",".":"..... ..... ..... ..... ..... .##.. .##.."};
 
-// ---------- Rules (firmware 0.5.0) ----------
+// ---------- Rules (firmware 0.6.0) ----------
 const DEF = {startFood:20,startMat:15,startPeople:3,costHouse:15,costFarm:10,costLumber:8,costLibrary:25,timeHouse:12,timeFarm:8,timeLumber:8,timeLibrary:16,farm:0.5,riverFarm:0.8,camp:0.2,library:0.2,townFood:0.1,townMat:0.05,townKnow:0.05,eat:0.1,foodToGrow:20,personCost:10,ticksToGrow:15,ticksToStarve:20,baseHousing:5,perHouse:4};
 const FW = {startFood:"start food",startMat:"start materials",startPeople:"start people",costHouse:"BUILD_COST house",costFarm:"BUILD_COST farm",costLumber:"BUILD_COST lumber camp",costLibrary:"BUILD_COST library",timeHouse:"BUILD_TICKS house",timeFarm:"BUILD_TICKS farm",timeLumber:"BUILD_TICKS lumber camp",timeLibrary:"BUILD_TICKS library",farm:"FOOD_PER_FARM",riverFarm:"FOOD_PER_RIVER_FARM",camp:"MATERIALS_PER_CAMP",library:"KNOWLEDGE_PER_LIBRARY",townFood:"TOWN_FOOD",townMat:"TOWN_MATERIALS",townKnow:"TOWN_KNOWLEDGE",eat:"FOOD_EATEN_PER_PERSON",foodToGrow:"FOOD_TO_GROW",personCost:"FOOD_COST_OF_PERSON",ticksToGrow:"TICKS_TO_GROW",ticksToStarve:"TICKS_TO_STARVE",baseHousing:"BASE_HOUSING",perHouse:"HOUSING_PER_HOUSE"};
 const GROUPS = [["Start",[["startFood","Food"],["startMat","Materials"],["startPeople","People"]]],
@@ -167,15 +173,66 @@ const btime = k => Math.max(1, [0,0,T.timeHouse,T.timeFarm,T.timeLumber,T.timeLi
 const N = 5, CELLS = 25, GX = 4, GY = 8, PITCH = 15, PX = 3, TOWNP = 12;
 const MAP = [[FOREST,FOREST,GRASS,HILLS,MOUNTAIN],[FOREST,GRASS,GRASS,GRASS,HILLS],[GRASS,GRASS,GRASS,GRASS,GRASS],[RIVER,GRASS,GRASS,GRASS,FOREST],[RIVER,RIVER,GRASS,FOREST,FOREST]];
 
-let G, sel, menu = null, msg = null, log = [], rate = {f:0,m:0,k:0};
-const say = (text, ms = 1500) => { msg = {text, until: performance.now() + ms}; };
-const note = (text, bad) => { log.unshift({t: G.tick, text, bad}); log.length = Math.min(log.length, 60); renderLog(); };
+const cv = document.getElementById('cv'), cx = cv.getContext('2d');
+const INK = '#e9e4d4', BG = '#0e0e0c';
+Object.assign(F, {",":"..... ..... ..... ..... .##.. ..#.. .#...","(":"...#. ..#.. .#... .#... .#... ..#.. ...#.",")":".#... ..#.. ...#. ...#. ...#. ..#.. .#...","?":".###. #...# ....# ...#. ..#.. ..... ..#..",">":".#... ..#.. ...#. ....# ...#. ..#.. .#...","<":"...#. ..#.. .#... #.... .#... ..#.. ...#."});
+const FB = {};
+for (const k in F) FB[k] = F[k].split(' ').map(r => parseInt(r.replace(/#/g, '1').replace(/\./g, '0'), 2));
+const MAX_CATCHUP = 1440, MAX_EVENTS = 40;
+const GOLD = '#f0b93a', RED = '#ff8577';
 
+let G, sel, menu = null, msg = null, rate = {f:0,m:0,k:0}, quiet = false;
+const say = (text, ms = 1500, color = INK) => { if (!quiet && !cr.open) msg = {text, until: performance.now() + ms, color}; };
+
+// ---------- Events (same as the firmware) ----------
+const EV = {NEWGAME:0, AWAY:1, BUILT:2, GREW:3, STARVED:4, FOOD_OUT:5, FULL:6, KNOWLEDGE:7};
+const mood = k => (k === EV.BUILT || k === EV.GREW || k === EV.KNOWLEDGE) ? 1 : (k === EV.STARVED || k === EV.FOOD_OUT || k === EV.FULL) ? -1 : 0;
+const moodColor = m => m > 0 ? GOLD : m < 0 ? RED : INK;
+function duration(m) {
+  const d = Math.floor(m / 1440), h = Math.floor(m / 60) % 24, mi = m % 60, pl = (n, w) => n + ' ' + w + (n === 1 ? '' : 'S');
+  return d > 0 ? pl(d, 'DAY') + ' ' + pl(h, 'HOUR') : h > 0 ? pl(h, 'HOUR') + (mi ? ' ' + pl(mi, 'MINUTE') : '') : pl(mi, 'MINUTE');
+}
+function eventText(e) {
+  switch (e.kind) {
+    case EV.NEWGAME: return "A NEW TOWN WAS FOUNDED BY THE RIVER.";
+    case EV.AWAY: return "YOU WERE AWAY FOR " + duration(e.b) + ".";
+    case EV.BUILT: return "A " + BNAME[e.a] + " WAS FINISHED.";
+    case EV.GREW: return "THE TOWN GREW TO " + e.b + " PEOPLE.";
+    case EV.STARVED: return "HUNGER TOOK A LIFE. " + e.b + " PEOPLE REMAIN.";
+    case EV.FOOD_OUT: return "THE FOOD STORES RAN EMPTY.";
+    case EV.FULL: return "THE TOWN IS FULL AT " + e.b + " PEOPLE. IT NEEDS MORE HOUSES.";
+    case EV.KNOWLEDGE: return "THE SCHOLARS REACHED " + e.b + " KNOWLEDGE.";
+  }
+  return "";
+}
+function eventShort(e) {
+  switch (e.kind) {
+    case EV.BUILT: return BSHORT[e.a] + " BUILT";
+    case EV.GREW: return "+1 PERSON";
+    case EV.STARVED: return "STARVING! -1";
+    case EV.FOOD_OUT: return "OUT OF FOOD!";
+    case EV.FULL: return "TOWN IS FULL";
+    case EV.KNOWLEDGE: return "KNOWLEDGE " + e.b;
+  }
+  return "";
+}
+function addEvent(kind, a = 0, b = 0) {
+  const e = {tick: G.tick, kind, a, b: Math.min(b, 65535)};
+  G.events[G.eventCount % MAX_EVENTS] = e;
+  G.eventCount++;
+  const s = eventShort(e);
+  if (s) say(s, kind === EV.STARVED ? 2500 : 1800, moodColor(mood(kind)));
+  if (!quiet) renderLog();
+}
+const eventList = () => { const out = [], from = Math.max(0, G.eventCount - MAX_EVENTS); for (let i = from; i < G.eventCount; i++) out.push({i, ...G.events[i % MAX_EVENTS]}); return out; };
+
+// ---------- Game ----------
 function newGame() {
-  G = {plots: [], food: h(T.startFood), mat: h(T.startMat), know: 0, people: Math.round(T.startPeople), grow: 0, starve: 0, tick: 0};
+  G = {plots: [], food: h(T.startFood), mat: h(T.startMat), know: 0, people: Math.round(T.startPeople), grow: 0, starve: 0, tick: 0, foodOut: false, fullWarned: false, knowM: 0, events: [], eventCount: 0};
   for (let i = 0; i < CELLS; i++) G.plots.push({t: MAP[(i / N) | 0][i % N], b: NONE, prog: 0, built: false, worked: false});
   G.plots[TOWNP].b = TOWN; G.plots[TOWNP].built = true;
-  sel = TOWNP; menu = null; msg = null; log = []; rate = {f:0,m:0,k:0};
+  sel = TOWNP; menu = null; msg = null; rate = {f:0,m:0,k:0};
+  addEvent(EV.NEWGAME);
   renderLog();
 }
 const housing = () => Math.round(T.baseHousing) + G.plots.filter(p => p.b === HOUSE && p.built).length * Math.round(T.perHouse);
@@ -198,7 +255,7 @@ function gameTick() {
     if (!p.worked) continue;
     if (!p.built) {
       p.prog++;
-      if (p.prog >= btime(p.b)) { p.built = true; say(BSHORT[p.b] + " BUILT"); note(BNAME[p.b].toLowerCase() + " built"); }
+      if (p.prog >= btime(p.b)) { p.built = true; addEvent(EV.BUILT, p.b); }
       continue;
     }
     if (p.b === FARM) G.food += p.t === RIVER ? h(T.riverFarm) : h(T.farm);
@@ -208,14 +265,24 @@ function gameTick() {
   G.food -= G.people * h(T.eat);
   if (G.food <= 0) {
     G.food = 0; G.grow = 0;
-    if (++G.starve >= T.ticksToStarve && G.people > 1) { G.people--; G.starve = 0; say("STARVING! -1", 2500); note("starving, lost a person (" + G.people + " left)", true); }
+    if (!G.foodOut) { G.foodOut = true; addEvent(EV.FOOD_OUT); }
+    if (++G.starve >= T.ticksToStarve && G.people > 1) { G.people--; G.starve = 0; addEvent(EV.STARVED, 0, G.people); }
   } else {
+    if (G.food >= 500) G.foodOut = false;
     G.starve = 0;
-    if (G.food >= h(T.foodToGrow) && G.people < housing()) {
-      if (++G.grow >= T.ticksToGrow) { G.people++; G.food -= h(T.personCost); G.grow = 0; say("+1 PERSON"); note("grew to " + G.people + " people"); }
-    } else G.grow = 0;
+    const room = housing();
+    if (G.people < room) G.fullWarned = false;
+    if (G.food >= h(T.foodToGrow) && G.people < room) {
+      if (++G.grow >= T.ticksToGrow) { G.people++; G.food -= h(T.personCost); G.grow = 0; addEvent(EV.GREW, 0, G.people); }
+    } else {
+      G.grow = 0;
+      if (G.food >= h(T.foodToGrow) && !G.fullWarned) { G.fullWarned = true; addEvent(EV.FULL, 0, room); }
+    }
   }
+  const km = Math.floor(Math.floor(G.know / 100) / 25);
+  if (km > G.knowM) { G.knowM = km; addEvent(EV.KNOWLEDGE, 0, km * 25); }
   rate = {f: G.food - f0, m: G.mat - m0, k: G.know - k0};
+  if (!quiet && G.tick % 60 === 0) saveGame();
 }
 const canBuild = (k, t) => k === FARM ? t === GRASS || t === RIVER : k === LUMBER ? t === FOREST : (k === HOUSE || k === LIBRARY) ? t === GRASS : false;
 function openMenuOrInfo() {
@@ -237,10 +304,117 @@ function confirmMenu() {
   G.mat -= h(cost(k));
   const p = G.plots[sel]; p.b = k; p.built = false; p.prog = 0;
   say("BUILDING...");
-  note("started " + BNAME[k].toLowerCase() + " (" + cost(k) + " materials)");
+  saveGame();
 }
+
+// ---------- Saving and coming back ----------
+const SAVE_KEY = 'empyr-sim-save-v2';
+function saveGame() { try { localStorage.setItem(SAVE_KEY, JSON.stringify({savedAt: Date.now(), G})); } catch (e) {} }
+function loadGame() {
+  try { const s = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null'); if (s && s.G && s.G.plots && s.G.plots.length === CELLS) { G = s.G; sel = TOWNP; return s.savedAt; } } catch (e) {}
+  return 0;
+}
+let report = null;
+// minutes < 0 means "no Wi-Fi clock": no time passes.
+function comeBack(minutes) {
+  report = {clock: minutes >= 0, minutes: Math.max(0, minutes), food0: G.food, mat0: G.mat, know0: G.know, people0: G.people, first: G.eventCount};
+  if (minutes < 0) return;
+  quiet = true;
+  addEvent(EV.AWAY, 0, minutes);
+  for (let i = 0; i < Math.min(minutes, MAX_CATCHUP); i++) gameTick();
+  quiet = false;
+  rate = {f:0,m:0,k:0};
+  saveGame(); renderLog();
+}
+
+// ---------- Story crawl (same maths as the firmware) ----------
+const CR = {cols: 20, lineH: 10, tapeW: 120, speed: 11, horizon: -180};
+const CRGB = {bg:[14,14,12], ink:[233,228,212], gold:[240,185,58], red:[255,133,119], dim:[138,134,122]};
+const cr = {open: false, lines: [], paused: false, scroll: 0};
+function crLine(t, c, center) {
+  t = t.toUpperCase().slice(0, CR.cols);
+  const at = center ? (CR.cols - t.length) >> 1 : 0;
+  cr.lines.push({t: (' '.repeat(at) + t).padEnd(CR.cols), c});
+}
+const crGap = () => crLine('', 'ink', false);
+function crAdd(text, c, center = false) {
+  const n = text.length; let start = 0;
+  while (start < n) {
+    while (start < n && text[start] === ' ') start++;
+    if (start >= n) break;
+    let end = start + CR.cols;
+    if (end >= n) end = n;
+    else { let cut = end; while (cut > start && text[cut] !== ' ') cut--; if (cut > start) end = cut; }
+    crLine(text.slice(start, end), c, center);
+    start = end;
+  }
+}
+const crMood = k => { const m = mood(k); return m > 0 ? 'gold' : m < 0 ? 'red' : 'ink'; };
+const crChange = (name, a, b) => crAdd(`${name} ${a} TO ${b}`, b > a ? 'gold' : b < a ? 'red' : 'ink');
+function crFooter() { crGap(); crGap(); crAdd("TAP: PAUSE", 'dim', true); crAdd("DRAG, L, R: SCROLL", 'dim', true); crAdd("M: PLAY", 'dim', true); }
+function buildReport() {
+  cr.lines = [];
+  crAdd("EMPYR", 'ink', true); crGap(); crAdd("WHILE YOU WERE AWAY", 'ink', true); crGap();
+  if (!report.clock) crAdd("THERE WAS NO WI-FI CLOCK, SO NO TIME PASSED. YOUR TOWN WAITED FOR YOU.", 'ink');
+  else { crAdd(duration(report.minutes) + " PASSED.", 'ink'); if (report.minutes > MAX_CATCHUP) crAdd("ONLY THE FIRST DAY COUNTS.", 'dim'); }
+  crGap();
+  crChange("FOOD", Math.floor(report.food0 / 100), Math.floor(G.food / 100));
+  crChange("MATERIALS", Math.floor(report.mat0 / 100), Math.floor(G.mat / 100));
+  crChange("KNOWLEDGE", Math.floor(report.know0 / 100), Math.floor(G.know / 100));
+  crChange("PEOPLE", report.people0, G.people);
+  crGap();
+  const oldest = Math.max(0, G.eventCount - MAX_EVENTS);
+  if (report.first < oldest) { crAdd("SO MUCH HAPPENED THAT THE OLDEST NEWS WAS LOST.", 'dim'); crGap(); }
+  let told = 0;
+  for (const e of eventList()) { if (e.i < report.first || e.kind === EV.AWAY) continue; crAdd(eventText(e), crMood(e.kind)); crGap(); told++; }
+  if (!told) crAdd("ALL WAS QUIET.", 'ink');
+  crFooter();
+}
+function buildChronicle() {
+  cr.lines = [];
+  crAdd("CHRONICLE", 'ink', true); crAdd("TICK " + G.tick, 'dim', true); crGap();
+  for (const e of eventList()) { crAdd("TICK " + e.tick, 'dim'); crAdd(eventText(e), crMood(e.kind)); crGap(); }
+  crFooter();
+}
+const crEnd = () => cr.lines.length * CR.lineH + 30;
+function crScroll(by) { cr.scroll = Math.max(0, Math.min(crEnd(), cr.scroll + by)); }
+function openCrawl(chronicle) { if (chronicle) buildChronicle(); else buildReport(); menu = null; msg = null; cr.open = true; cr.paused = false; cr.scroll = 0; }
+function closeCrawl() { cr.open = false; acc = 0; }
+const img = cx.createImageData(240, 240);
+function drawCrawl() {
+  const d8 = img.data, dB = 239 - CR.horizon, D = dB / 1.8, bg = CRGB.bg;
+  for (let i = 0; i < 240 * 240; i++) { d8[i * 4] = bg[0]; d8[i * 4 + 1] = bg[1]; d8[i * 4 + 2] = bg[2]; d8[i * 4 + 3] = 255; }
+  let seed = 12345;
+  for (let i = 0; i < 45; i++) {
+    seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; const x = (seed >>> 8) % 240;
+    seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; const y = (seed >>> 8) % 240;
+    const o = (y * 240 + x) * 4; d8[o] = 90; d8[o + 1] = 88; d8[o + 2] = 80;
+  }
+  for (let y = 0; y < 240; y++) {
+    const d = y - CR.horizon, v = cr.scroll - D * (dB / d - 1);
+    if (v < 0) continue;
+    const vi = Math.floor(v), line = Math.floor(vi / CR.lineH), gy = vi % CR.lineH;
+    if (line >= cr.lines.length || gy >= 7) continue;
+    let fade = (y - 10) / 80; if (fade <= 0) continue; if (fade > 1) fade = 1;
+    const c = CRGB[cr.lines[line].c], ink = [0, 1, 2].map(j => bg[j] + (c[j] - bg[j]) * fade), step = D / d, txt = cr.lines[line].t;
+    for (let x = 0; x < 240; x++) {
+      const u = CR.tapeW / 2 + (x - 119.5) * step;
+      if (u < 0 || u >= CR.tapeW) continue;
+      const ui = Math.floor(u), col = Math.floor(ui / 6), gx = ui % 6, ch = txt[col];
+      if (gx === 5 || ch === ' ' || !FB[ch]) continue;
+      if (FB[ch][gy] & (0x10 >> gx)) { const o = (y * 240 + x) * 4; d8[o] = ink[0]; d8[o + 1] = ink[1]; d8[o + 2] = ink[2]; }
+    }
+  }
+  if (cr.paused) for (let y = 8; y < 20; y++) for (const x0 of [222, 229]) for (let x = x0; x < x0 + 4; x++) { const o = (y * 240 + x) * 4; d8[o] = 240; d8[o + 1] = 185; d8[o + 2] = 58; }
+  cx.putImageData(img, 0, 0);
+}
+
 function press(b) {
-  if (menu) {
+  if (cr.open) {
+    if (b === 'L') { cr.paused = true; crScroll(-3 * CR.lineH); }
+    if (b === 'R') { cr.paused = true; crScroll(3 * CR.lineH); }
+    if (b === 'M') closeCrawl();
+  } else if (menu) {
     const n = menu.items.length;
     if (b === 'L') menu.i = (menu.i + n - 1) % n;
     if (b === 'R') menu.i = (menu.i + 1) % n;
@@ -268,8 +442,6 @@ function tap(x, y) {
 }
 
 // ---------- Screen ----------
-const cv = document.getElementById('cv'), cx = cv.getContext('2d');
-const INK = '#e9e4d4', BG = '#0e0e0c';
 const rect = (x, y, w, hh, c) => { cx.fillStyle = c; cx.fillRect(x, y, w, hh); };
 function blit(rows, ox, oy) {
   rows.forEach((r, y) => { let x = 0; while (x < r.length) { if (r[x] === '#') { let w = 0; while (r[x + w] === '#') w++; rect((ox + x) * PX, (oy + y) * PX, w * PX, PX, cx.fillStyle); x += w; } else x++; } });
@@ -277,12 +449,13 @@ function blit(rows, ox, oy) {
 function num(v, ox, oy) { v = Math.max(0, Math.min(999, Math.floor(v))); String(v).split('').forEach((d, i) => blit(DIG[+d], ox + i * 4, oy)); }
 function text(s, x, y, c) {
   cx.fillStyle = c;
-  for (let i = 0; i < s.length; i++) { const g = F[s[i]]; if (!g) continue; g.split(' ').forEach((r, ry) => { for (let rx = 0; rx < 5; rx++) if (r[rx] === '#') cx.fillRect(x + i * 12 + rx * 2, y + ry * 2, 2, 2); }); }
+  for (let i = 0; i < s.length; i++) { const g = FB[s[i]]; if (!g) continue; g.forEach((r, ry) => { for (let rx = 0; rx < 5; rx++) if (r & (0x10 >> rx)) cx.fillRect(x + i * 12 + rx * 2, y + ry * 2, 2, 2); }); }
 }
 function draw() {
+  if (cr.open) return drawCrawl();
   rect(0, 0, 240, 240, BG);
   cx.fillStyle = INK;
-  if (msg && performance.now() < msg.until) text(msg.text, 12, 3, INK);
+  if (msg && performance.now() < msg.until) text(msg.text, 12, 3, msg.color);
   else {
     msg = null; cx.fillStyle = INK;
     blit(I.food, 4, 1); num(G.food / 100, 10, 1);
@@ -315,7 +488,25 @@ function draw() {
 }
 
 // ---------- Inputs ----------
-cv.addEventListener('pointerdown', e => { const r = cv.getBoundingClientRect(); tap(((e.clientX - r.left) * 240 / r.width) | 0, ((e.clientY - r.top) * 240 / r.height) | 0); });
+let ptr = null;
+const pos = e => { const r = cv.getBoundingClientRect(); return {x: ((e.clientX - r.left) * 240 / r.width) | 0, y: ((e.clientY - r.top) * 240 / r.height) | 0}; };
+cv.addEventListener('pointerdown', e => {
+  try { cv.setPointerCapture(e.pointerId); } catch (_) {}
+  const p = pos(e);
+  ptr = {sy: p.y, ly: p.y, moved: false, swiped: false};
+  if (!cr.open) tap(p.x, p.y);
+});
+cv.addEventListener('pointermove', e => {
+  if (!ptr) return;
+  const p = pos(e);
+  if (Math.abs(p.y - ptr.sy) > 8) ptr.moved = true;
+  const dy = p.y - ptr.ly; ptr.ly = p.y;
+  if (cr.open) { if (ptr.moved && dy && !ptr.swiped) { cr.paused = true; crScroll(-dy * 0.6); } }
+  else if (!menu && !ptr.swiped && ptr.sy < GY * PX && p.y - ptr.sy > 40) { ptr.swiped = true; openCrawl(true); }
+});
+const up = () => { if (ptr && cr.open && !ptr.moved && !ptr.swiped) cr.paused = !cr.paused; ptr = null; };
+cv.addEventListener('pointerup', up);
+cv.addEventListener('pointercancel', () => { ptr = null; });
 for (const b of ['L','M','R']) document.getElementById('b' + b).addEventListener('click', () => press(b));
 addEventListener('keydown', e => {
   if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
@@ -330,12 +521,20 @@ const seg = document.getElementById('speed');
 seg.innerHTML = SPEEDS.map(([l, v]) => `<button data-v="${v}" aria-pressed="${v === speed}" class="${v === speed ? 'on' : ''}">${l}</button>`).join('');
 seg.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; speed = +b.dataset.v; acc = 0; for (const x of seg.children) { const on = x === b; x.classList.toggle('on', on); x.setAttribute('aria-pressed', on); } });
 document.getElementById('step').addEventListener('click', () => { gameTick(); draw(); renderStats(); });
-document.getElementById('reset').addEventListener('click', () => { newGame(); draw(); renderStats(); });
+document.getElementById('reset').addEventListener('click', () => { newGame(); saveGame(); cr.open = false; draw(); renderStats(); });
+document.getElementById('chron').addEventListener('click', () => { openCrawl(true); draw(); });
+document.getElementById('away').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; cr.open = false; comeBack(+b.dataset.m); openCrawl(false); renderStats(); draw(); });
+addEventListener('visibilitychange', () => { if (document.hidden) saveGame(); });
 function loop(now) {
-  acc += (now - last) * speed / 1000; last = now;
-  let n = 0;
-  while (acc >= 1 && n < 500) { gameTick(); acc--; n++; }
-  if (n === 500) acc = 0;
+  const dt = now - last; last = now;
+  if (cr.open) {
+    if (!cr.paused) { crScroll(CR.speed * dt / 1000); if (cr.scroll >= crEnd()) cr.paused = true; }
+  } else {
+    acc += dt * speed / 1000;
+    let n = 0;
+    while (acc >= 1 && n < 500) { gameTick(); acc--; n++; }
+    if (n === 500) acc = 0;
+  }
   draw();
   if (now - lastUi > 150) { renderStats(); lastUi = now; }
   requestAnimationFrame(loop);
@@ -345,9 +544,9 @@ function loop(now) {
 const fmt = v => (v / 100).toFixed(2);
 const sgn = v => `<small class="${v > 0 ? 'up' : v < 0 ? 'dn' : ''}">${v > 0 ? '+' : ''}${fmt(v)}/tick</small>`;
 function renderStats() {
-  const idle = (() => { const w = G.plots.filter(p => p.worked).length; return Math.max(0, G.people - w); })();
+  const idle = Math.max(0, G.people - G.plots.filter(p => p.worked).length);
   const mins = G.tick, hh = Math.floor(mins / 60);
-  document.getElementById('clock').textContent = `Tick ${G.tick}. At Idle speed (1 tick a minute) that is ${hh} h ${mins % 60} min of a 24 h game.`;
+  document.getElementById('clock').textContent = `Tick ${G.tick}. At Idle speed (1 tick a minute) that is ${hh} h ${mins % 60} min of a 24 h game.` + (cr.open ? ' The game waits while the crawl is open.' : '');
   document.getElementById('stats').innerHTML = [
     ["Food", fmt(G.food) + " " + sgn(rate.f)],
     ["Materials", fmt(G.mat) + " " + sgn(rate.m)],
@@ -358,7 +557,8 @@ function renderStats() {
   ].map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
 }
 function renderLog() {
-  document.getElementById('log').innerHTML = log.length ? log.map(l => `<li class="${l.bad ? 'bad' : ''}"><b>tick ${l.t}</b><span>${l.text}</span></li>`).join('') : '<li><span style="color:var(--mute)">Nothing yet. Build a farm to get going.</span></li>';
+  const list = eventList().reverse();
+  document.getElementById('log').innerHTML = list.map(e => { const m = mood(e.kind); return `<li class="${m > 0 ? 'good' : m < 0 ? 'bad' : ''}"><b>tick ${e.tick}</b><span>${eventText(e).toLowerCase().replace(/(^|\. )([a-z])/g, (m, a, c) => a + c.toUpperCase())}</span></li>`; }).join('');
 }
 
 // ---------- Tuning ----------
@@ -370,7 +570,7 @@ tune.addEventListener('input', e => { const k = e.target.id.slice(2); const v = 
 document.getElementById('defaults').addEventListener('click', () => { T = Object.assign({}, DEF); for (const k in DEF) document.getElementById('t-' + k).value = T[k]; mark(); save(); renderStats(); });
 document.getElementById('copy').addEventListener('click', async () => {
   const changed = Object.keys(DEF).filter(k => T[k] !== DEF[k]);
-  const lines = ["Empyr sim settings (firmware 0.5.0)", changed.length ? "Changed:" : "No changes from the firmware.", ...changed.map(k => `  ${FW[k]}: ${DEF[k]} -> ${T[k]}`)];
+  const lines = ["Empyr sim settings (firmware 0.6.0)", changed.length ? "Changed:" : "No changes from the firmware.", ...changed.map(k => `  ${FW[k]}: ${DEF[k]} -> ${T[k]}`)];
   const s = lines.join('\n'), out = document.getElementById('out'), btn = document.getElementById('copy');
   out.value = s; out.hidden = false;
   try { await navigator.clipboard.writeText(s); btn.textContent = 'Copied'; } catch (e) { out.select(); btn.textContent = 'Select and copy below'; }
@@ -403,7 +603,13 @@ document.getElementById('calBtn').addEventListener('click', e => { cal.hidden = 
 ppiIn.addEventListener('input', () => { ppi = +ppiIn.value; saveSize(); fit(); });
 const sizeRo = new ResizeObserver(fit); sizeRo.observe(dev.parentElement);
 
-mark(); newGame(); renderStats(); draw(); fit(); requestAnimationFrame(loop);
+mark(); fit();
+{
+  const savedAt = loadGame();
+  if (savedAt) { comeBack(Math.floor((Date.now() - savedAt) / 60000)); openCrawl(false); }
+  else { newGame(); saveGame(); }
+}
+renderLog(); renderStats(); draw(); requestAnimationFrame(loop);
 }
 </script>
 </body>
