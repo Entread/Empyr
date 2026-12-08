@@ -1,7 +1,8 @@
 /*
-  Empyr - Step 2: One town
-  ------------------------
-  The first playable version: one tile, one town.
+  Empyr - Step 2: One town, plus saving and the story crawl
+  ---------------------------------------------------------
+  One tile, one town. The game is saved to flash, and time keeps passing
+  while the board is off (see "Coming back" below).
 
   How to play
   - Left / right buttons (or a tap) select a plot.
@@ -12,6 +13,15 @@
     knowledge. Each needs one worker. People eat food; with spare food
     the town grows, up to its housing limit. Houses raise that limit.
   - A "z" in a building's corner means it has no worker.
+  - Swipe down from the top of the screen to read the chronicle.
+
+  Coming back
+  - The game saves itself every minute and after each build.
+  - When the board starts again, it reads the time from the internet
+    (needs Wi-Fi) and plays the time it was off at Idle speed: one tick a
+    minute, up to 24 hours. Without Wi-Fi no time passes.
+  - Then a story crawl tells what happened: good news in gold, bad news in
+    red. Tap to pause, drag up or down (or L / R) to scroll, M to play.
 
   Wireless updates
   - First start: the board makes a Wi-Fi network called EMPYR-SETUP.
@@ -38,8 +48,9 @@
 #include <Update.h>
 #include <HTTPUpdate.h>
 #include "sprites.h"
+#include "crawl_font.h"
 
-#define EMPYR_VERSION "0.5.1"
+#define EMPYR_VERSION "0.6.0"
 
 // ---------- Board pins ----------
 #define PIN_LCD_DC    45
@@ -68,6 +79,8 @@ Arduino_GFX *gfx = new Arduino_ST7789(bus, PIN_LCD_RST, 0 /* rotation */, true /
 const uint16_t INK = 0xEF3A;  // #e9e4d4, off-white
 const uint16_t BG  = 0x0861;  // #0e0e0c, near black
 const uint16_t SEL = 0xFE87;  // #ffd23f, yellow for the selected plot
+const uint16_t GOLD = 0xF5C7; // #f0b93a, good news
+const uint16_t RED  = 0xFC2E; // #ff8577, bad news
 const int PX = 3;             // one art pixel = 3 x 3 screen pixels
 
 // Layout in art pixels: an 8-pixel status bar, then a 5 x 5 grid of
@@ -127,10 +140,61 @@ int people;
 int growCounter = 0, starveCounter = 0;
 unsigned long lastTick = 0;
 unsigned long tickCount = 0;
+bool foodOut = false;         // the food stores are empty (told once)
+bool fullWarned = false;      // "town is full" told once until there's room again
+uint16_t knowMilestone = 0;   // knowledge milestones reached (every 25)
+bool quiet = false;           // true while catching up on time away: no drawing
+
+const uint32_t MAX_CATCHUP = 1440;  // ticks played for time away (24 h at 1 a minute)
+
+// ---------- Chronicle ----------
+// Everything worth telling the player is an event. The last 40 are kept
+// in a ring and saved with the game.
+enum EventKind { EV_NEWGAME, EV_AWAY, EV_BUILT, EV_GREW, EV_STARVED, EV_FOOD_OUT, EV_FULL, EV_KNOWLEDGE };
+struct Event {
+  uint32_t tick;
+  uint8_t kind;
+  uint8_t a;    // building kind for EV_BUILT
+  uint16_t b;   // a number: people, minutes away, knowledge
+};
+const int MAX_EVENTS = 40;
+Event events[MAX_EVENTS];
+uint32_t eventCount = 0;  // events ever; the newest is events[(eventCount - 1) % MAX_EVENTS]
+
+// What changed while the board was off, for the crawl.
+struct Report {
+  bool clock;           // false: no internet time, so no time passed
+  uint32_t minutes;
+  long food0, materials0, knowledge0;
+  int people0;
+  uint32_t firstEvent;  // eventCount when the time away began
+};
+Report report;
+
+// The saved game.
+const uint32_t SAVE_MAGIC = 0x454D5031;  // "EMP1"
+const uint16_t SAVE_VERSION = 1;
+struct SaveData {
+  uint32_t magic;
+  uint16_t version, cells;
+  uint32_t savedAt;     // internet time of the save, or 0 if unknown
+  uint32_t tick;
+  int32_t food, materials, knowledge;
+  int16_t people, growCounter, starveCounter;
+  uint8_t foodOut, fullWarned;
+  uint16_t knowMilestone;
+  uint32_t eventCount;
+  Plot plots[CELLS];
+  Event events[MAX_EVENTS];
+};
+SaveData saveData;
+uint32_t loadedSavedAt = 0;
+void saveGame();  // further down, after the Wi-Fi settings store
 
 // ---------- Screen state ----------
 int selected = TOWN_PLOT;         // plot index (row * GRID_N + col)
 unsigned long messageUntil = 0;   // when a status-bar message expires
+bool crawlOpen = false;           // the story crawl fills the screen
 
 // Build menu
 bool menuOpen = false;
@@ -178,6 +242,7 @@ void drawNumber(long value, int ox, int oy) {
 }
 
 void drawStatusBar() {
+  if (quiet || crawlOpen) return;
   gfx->fillRect(0, 0, 240, 7 * PX, BG);
   blit(I_FOOD, 5, 4, 1);       drawNumber(food / 100, 10, 1);
   blit(I_MATERIALS, 5, 23, 1); drawNumber(materials / 100, 29, 1);
@@ -185,10 +250,11 @@ void drawStatusBar() {
   blit(I_PEOPLE, 5, 61, 1);    drawNumber(people, 67, 1);
 }
 
-void showMessage(const char *text, unsigned long ms = 1500) {
+void showMessage(const char *text, unsigned long ms = 1500, uint16_t color = INK) {
+  if (quiet || crawlOpen) return;
   gfx->fillRect(0, 0, 240, 7 * PX, BG);
   gfx->setTextSize(2);
-  gfx->setTextColor(INK);
+  gfx->setTextColor(color);
   gfx->setCursor(12, 3);
   gfx->print(text);
   messageUntil = millis() + ms;
@@ -220,7 +286,7 @@ bool needsWorker(int kind) {
 }
 
 void drawPlot(int index) {
-  if (menuOpen) return;  // the menu covers the map
+  if (menuOpen || quiet || crawlOpen) return;  // the menu or the crawl covers the map
   Plot &p = plots[index];
   int ox = GRID_X + (index % GRID_N) * PITCH;
   int oy = GRID_Y + (index / GRID_N) * PITCH;
@@ -252,6 +318,67 @@ void drawEverything() {
   for (int i = 0; i < CELLS; i++) drawPlot(i);
 }
 
+// ---------- Events ----------
+// Good news is gold, bad news is red, the rest is plain ink.
+int eventMood(int kind) {
+  if (kind == EV_BUILT || kind == EV_GREW || kind == EV_KNOWLEDGE) return 1;
+  if (kind == EV_STARVED || kind == EV_FOOD_OUT || kind == EV_FULL) return -1;
+  return 0;
+}
+
+uint16_t moodColor(int mood) {
+  return mood > 0 ? GOLD : mood < 0 ? RED : INK;
+}
+
+// "3 HOURS 12 MINUTES"
+void durationText(uint32_t minutes, char *out, int size) {
+  uint32_t d = minutes / 1440, h = minutes / 60 % 24, m = minutes % 60;
+  if (d > 0) snprintf(out, size, "%lu DAY%s %lu HOUR%s", (unsigned long)d, d == 1 ? "" : "S", (unsigned long)h, h == 1 ? "" : "S");
+  else if (h > 0) snprintf(out, size, "%lu HOUR%s %lu MINUTE%s", (unsigned long)h, h == 1 ? "" : "S", (unsigned long)m, m == 1 ? "" : "S");
+  else snprintf(out, size, "%lu MINUTE%s", (unsigned long)m, m == 1 ? "" : "S");
+}
+
+// The sentence for the crawl.
+void eventText(const Event &e, char *out, int size) {
+  char d[40];
+  switch (e.kind) {
+    case EV_NEWGAME: snprintf(out, size, "A NEW TOWN WAS FOUNDED BY THE RIVER."); break;
+    case EV_AWAY: durationText(e.b, d, sizeof(d)); snprintf(out, size, "YOU WERE AWAY FOR %s.", d); break;
+    case EV_BUILT: snprintf(out, size, "A %s WAS FINISHED.", BUILDING_NAMES[e.a]); break;
+    case EV_GREW: snprintf(out, size, "THE TOWN GREW TO %u PEOPLE.", e.b); break;
+    case EV_STARVED: snprintf(out, size, "HUNGER TOOK A LIFE. %u PEOPLE REMAIN.", e.b); break;
+    case EV_FOOD_OUT: snprintf(out, size, "THE FOOD STORES RAN EMPTY."); break;
+    case EV_FULL: snprintf(out, size, "THE TOWN IS FULL AT %u PEOPLE. IT NEEDS MORE HOUSES.", e.b); break;
+    case EV_KNOWLEDGE: snprintf(out, size, "THE SCHOLARS REACHED %u KNOWLEDGE.", e.b); break;
+    default: out[0] = 0;
+  }
+}
+
+// The short version for the status bar ("" = say nothing).
+void eventShort(const Event &e, char *out, int size) {
+  switch (e.kind) {
+    case EV_BUILT: snprintf(out, size, "%s BUILT", BUILDING_SHORT[e.a]); break;
+    case EV_GREW: snprintf(out, size, "+1 PERSON"); break;
+    case EV_STARVED: snprintf(out, size, "STARVING! -1"); break;
+    case EV_FOOD_OUT: snprintf(out, size, "OUT OF FOOD!"); break;
+    case EV_FULL: snprintf(out, size, "TOWN IS FULL"); break;
+    case EV_KNOWLEDGE: snprintf(out, size, "KNOWLEDGE %u", e.b); break;
+    default: out[0] = 0;
+  }
+}
+
+void addEvent(int kind, int a = 0, int b = 0) {
+  Event &e = events[eventCount % MAX_EVENTS];
+  e.tick = tickCount;
+  e.kind = kind;
+  e.a = a;
+  e.b = b > 65535 ? 65535 : b;
+  eventCount++;
+  char text[24];
+  eventShort(e, text, sizeof(text));
+  if (text[0]) showMessage(text, kind == EV_STARVED ? 2500 : 1800, moodColor(eventMood(kind)));
+}
+
 // ---------- Game ----------
 void newGame() {
   for (int i = 0; i < CELLS; i++) {
@@ -265,6 +392,10 @@ void newGame() {
   people = 3;
   growCounter = starveCounter = 0;
   tickCount = 0;
+  foodOut = fullWarned = false;
+  knowMilestone = 0;
+  eventCount = 0;
+  addEvent(EV_NEWGAME);
 }
 
 int housing() {
@@ -315,9 +446,7 @@ void gameTick() {
       p.progress++;
       if (p.progress >= BUILD_TICKS[p.building]) {
         p.built = true;
-        char text[24];
-        snprintf(text, sizeof(text), "%s BUILT", BUILDING_SHORT[p.building]);
-        showMessage(text);
+        addEvent(EV_BUILT, p.building);
       }
       drawPlot(i);
       continue;
@@ -335,26 +464,43 @@ void gameTick() {
   if (food <= 0) {
     food = 0;
     growCounter = 0;
+    if (!foodOut) {
+      foodOut = true;
+      addEvent(EV_FOOD_OUT);
+    }
     if (++starveCounter >= TICKS_TO_STARVE && people > 1) {
       people--;
       starveCounter = 0;
-      showMessage("STARVING! -1", 2500);
+      addEvent(EV_STARVED, 0, people);
     }
   } else {
+    if (food >= 500) foodOut = false;  // 5 food back in store before "ran out" can be told again
     starveCounter = 0;
-    if (food >= FOOD_TO_GROW && people < housing()) {
+    int room = housing();
+    if (people < room) fullWarned = false;
+    if (food >= FOOD_TO_GROW && people < room) {
       if (++growCounter >= TICKS_TO_GROW) {
         people++;
         food -= FOOD_COST_OF_PERSON;
         growCounter = 0;
-        showMessage("+1 PERSON");
+        addEvent(EV_GREW, 0, people);
       }
     } else {
       growCounter = 0;
+      if (food >= FOOD_TO_GROW && !fullWarned) {
+        fullWarned = true;
+        addEvent(EV_FULL, 0, room);
+      }
     }
   }
 
+  if (knowledge / 100 / 25 > knowMilestone) {
+    knowMilestone = knowledge / 100 / 25;
+    addEvent(EV_KNOWLEDGE, 0, knowMilestone * 25);
+  }
+
   if (!messageUntil) drawStatusBar();
+  if (!quiet && tickCount % 60 == 0) saveGame();
 }
 
 // ---------- Build menu ----------
@@ -453,6 +599,7 @@ void confirmMenu() {
   p.progress = 0;
   closeMenu();
   showMessage("BUILDING...");
+  saveGame();
 }
 
 // ---------- Inputs ----------
@@ -633,6 +780,7 @@ void handleOnlineUpdate() {
 }
 
 void runOnlineUpdate() {
+  saveGame();
   messageUntil = 0;
   gfx->fillRect(0, 0, 240, 7 * PX, BG);
   WiFiClientSecure client;
@@ -652,6 +800,7 @@ void runOnlineUpdate() {
 void handleUploadChunk() {
   HTTPUpload &upload = server.upload();
   if (upload.status == UPLOAD_FILE_START) {
+    saveGame();
     messageUntil = 0;
     gfx->fillRect(0, 0, 240, 7 * PX, BG);
     uploadTotal = server.clientContentLength();
@@ -686,7 +835,6 @@ void startUpdateServer() {
 }
 
 void startWifi() {
-  prefs.begin("empyr", false);
   if (digitalRead(PIN_BTN_PLUS) == LOW) {  // held at start-up: forget the saved Wi-Fi
     prefs.remove("ssid");
     prefs.remove("pass");
@@ -730,6 +878,307 @@ void startWifi() {
   }
 }
 
+// ---------- Saving ----------
+bool clockKnown() {
+  return time(nullptr) > 1700000000;  // after Nov 2023 means the internet time arrived
+}
+
+// Asks the internet for the time (needs Wi-Fi). Waits up to 6 seconds.
+void syncClock() {
+  if (WiFi.status() != WL_CONNECTED) return;
+  configTime(0, 0, "pool.ntp.org", "time.google.com");
+  unsigned long start = millis();
+  while (!clockKnown() && millis() - start < 6000) delay(100);
+}
+
+void saveGame() {
+  SaveData &d = saveData;
+  d.magic = SAVE_MAGIC;
+  d.version = SAVE_VERSION;
+  d.cells = CELLS;
+  d.savedAt = clockKnown() ? (uint32_t)time(nullptr) : 0;
+  d.tick = tickCount;
+  d.food = food;
+  d.materials = materials;
+  d.knowledge = knowledge;
+  d.people = people;
+  d.growCounter = growCounter;
+  d.starveCounter = starveCounter;
+  d.foodOut = foodOut;
+  d.fullWarned = fullWarned;
+  d.knowMilestone = knowMilestone;
+  d.eventCount = eventCount;
+  memcpy(d.plots, plots, sizeof(plots));
+  memcpy(d.events, events, sizeof(events));
+  prefs.putBytes("game", &d, sizeof(d));
+}
+
+bool loadGame() {
+  SaveData &d = saveData;
+  if (prefs.getBytesLength("game") != sizeof(d)) return false;
+  prefs.getBytes("game", &d, sizeof(d));
+  if (d.magic != SAVE_MAGIC || d.version != SAVE_VERSION || d.cells != CELLS) return false;
+  loadedSavedAt = d.savedAt;
+  tickCount = d.tick;
+  food = d.food;
+  materials = d.materials;
+  knowledge = d.knowledge;
+  people = d.people;
+  growCounter = d.growCounter;
+  starveCounter = d.starveCounter;
+  foodOut = d.foodOut;
+  fullWarned = d.fullWarned;
+  knowMilestone = d.knowMilestone;
+  eventCount = d.eventCount;
+  memcpy(plots, d.plots, sizeof(plots));
+  memcpy(events, d.events, sizeof(events));
+  return true;
+}
+
+// Plays the time the board was off, without drawing, and notes what
+// things were like before so the crawl can tell what changed.
+void comeBack() {
+  report.clock = clockKnown() && loadedSavedAt > 0;
+  report.minutes = 0;
+  report.food0 = food;
+  report.materials0 = materials;
+  report.knowledge0 = knowledge;
+  report.people0 = people;
+  report.firstEvent = eventCount;
+  if (!report.clock) return;
+  long secs = (long)time(nullptr) - (long)loadedSavedAt;
+  if (secs < 0) secs = 0;
+  report.minutes = secs / 60;
+  uint32_t ticks = report.minutes < MAX_CATCHUP ? report.minutes : MAX_CATCHUP;
+  quiet = true;
+  addEvent(EV_AWAY, 0, report.minutes);
+  for (uint32_t i = 0; i < ticks; i++) gameTick();
+  quiet = false;
+  saveGame();
+}
+
+// ---------- Story crawl ----------
+// A Star Wars style crawl. The text is laid out as lines of 20 letters on a
+// flat "tape", then drawn tilted away: twice the size at the bottom of the
+// screen, smaller and fainter towards the top. Each frame is drawn into a
+// picture in memory, then sent to the screen in one go.
+const int CR_COLS = 20;             // letters per line
+const int CR_LINE_H = 10;           // tape pixels per line: 7 for letters, 3 gap
+const int CR_TAPE_W = CR_COLS * 6;  // 5 pixels a letter + 1 gap
+const int CR_MAX_LINES = 240;
+const float CR_SPEED = 11.0;        // tape pixels per second (about a line a second)
+const float CR_HORIZON = -180;      // screen row where the text would shrink to nothing
+enum CrColor { CR_BG, CR_INK, CR_GOLD, CR_RED, CR_DIM };
+const uint8_t CR_RGB[5][3] = {{14, 14, 12}, {233, 228, 212}, {240, 185, 58}, {255, 133, 119}, {138, 134, 122}};
+
+char crText[CR_MAX_LINES][CR_COLS + 1];
+uint8_t crColor[CR_MAX_LINES];
+int crLines = 0;
+bool crPaused = false, crDirty = false;
+float crScroll = 0;
+unsigned long crLastStep = 0, crLastDraw = 0;
+uint16_t *frame = nullptr;
+bool reportPending = false;  // show the report once the Wi-Fi setup screen is gone
+
+uint16_t rgb565(int r, int g, int b) {
+  return ((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3);
+}
+
+void crAddLine(const char *text, int len, int color, bool center) {
+  if (crLines >= CR_MAX_LINES) return;
+  if (len > CR_COLS) len = CR_COLS;
+  char *line = crText[crLines];
+  memset(line, ' ', CR_COLS);
+  line[CR_COLS] = 0;
+  int at = center ? (CR_COLS - len) / 2 : 0;
+  for (int i = 0; i < len; i++) line[at + i] = toupper(text[i]);
+  crColor[crLines++] = color;
+}
+
+void crGap() {
+  crAddLine("", 0, CR_INK, false);
+}
+
+// Adds a paragraph, wrapped at word breaks.
+void crAdd(const char *text, int color, bool center = false) {
+  int n = strlen(text), start = 0;
+  while (start < n) {
+    while (start < n && text[start] == ' ') start++;
+    if (start >= n) break;
+    int end = start + CR_COLS;
+    if (end >= n) {
+      end = n;
+    } else {
+      int cut = end;
+      while (cut > start && text[cut] != ' ') cut--;
+      if (cut > start) end = cut;
+    }
+    crAddLine(text + start, end - start, color, center);
+    start = end;
+  }
+}
+
+// "FOOD 20 TO 31", gold if it went up, red if it went down.
+void crChange(const char *name, long before, long after) {
+  char text[32];
+  snprintf(text, sizeof(text), "%s %ld TO %ld", name, before, after);
+  crAdd(text, after > before ? CR_GOLD : after < before ? CR_RED : CR_INK);
+}
+
+int moodCr(int kind) {
+  int mood = eventMood(kind);
+  return mood > 0 ? CR_GOLD : mood < 0 ? CR_RED : CR_INK;
+}
+
+void crFooter() {
+  crGap();
+  crGap();
+  crAdd("TAP: PAUSE", CR_DIM, true);
+  crAdd("DRAG, L, R: SCROLL", CR_DIM, true);
+  crAdd("M: PLAY", CR_DIM, true);
+}
+
+// The crawl shown when the board starts again.
+void buildReport() {
+  char text[96], d[40];
+  crLines = 0;
+  crAdd("EMPYR", CR_INK, true);
+  crGap();
+  crAdd("WHILE YOU WERE AWAY", CR_INK, true);
+  crGap();
+  if (!report.clock) {
+    crAdd("THERE WAS NO WI-FI CLOCK, SO NO TIME PASSED. YOUR TOWN WAITED FOR YOU.", CR_INK);
+  } else {
+    durationText(report.minutes, d, sizeof(d));
+    snprintf(text, sizeof(text), "%s PASSED.", d);
+    crAdd(text, CR_INK);
+    if (report.minutes > MAX_CATCHUP) crAdd("ONLY THE FIRST DAY COUNTS.", CR_DIM);
+  }
+  crGap();
+  crChange("FOOD", report.food0 / 100, food / 100);
+  crChange("MATERIALS", report.materials0 / 100, materials / 100);
+  crChange("KNOWLEDGE", report.knowledge0 / 100, knowledge / 100);
+  crChange("PEOPLE", report.people0, people);
+  crGap();
+  uint32_t oldest = eventCount > MAX_EVENTS ? eventCount - MAX_EVENTS : 0;
+  uint32_t from = report.firstEvent > oldest ? report.firstEvent : oldest;
+  if (report.firstEvent < oldest) {
+    crAdd("SO MUCH HAPPENED THAT THE OLDEST NEWS WAS LOST.", CR_DIM);
+    crGap();
+  }
+  int told = 0;
+  for (uint32_t i = from; i < eventCount; i++) {
+    const Event &e = events[i % MAX_EVENTS];
+    if (e.kind == EV_AWAY) continue;
+    eventText(e, text, sizeof(text));
+    crAdd(text, moodCr(e.kind));
+    crGap();
+    told++;
+  }
+  if (told == 0) crAdd("ALL WAS QUIET.", CR_INK);
+  crFooter();
+}
+
+// The crawl you get by swiping down from the top: the last 40 events.
+void buildChronicle() {
+  char text[96];
+  crLines = 0;
+  crAdd("CHRONICLE", CR_INK, true);
+  snprintf(text, sizeof(text), "TICK %lu", (unsigned long)tickCount);
+  crAdd(text, CR_DIM, true);
+  crGap();
+  uint32_t oldest = eventCount > MAX_EVENTS ? eventCount - MAX_EVENTS : 0;
+  for (uint32_t i = oldest; i < eventCount; i++) {
+    const Event &e = events[i % MAX_EVENTS];
+    snprintf(text, sizeof(text), "TICK %lu", (unsigned long)e.tick);
+    crAdd(text, CR_DIM);
+    eventText(e, text, sizeof(text));
+    crAdd(text, moodCr(e.kind));
+    crGap();
+  }
+  crFooter();
+}
+
+float crEnd() {
+  return crLines * CR_LINE_H + 30;  // last line rests a little above the bottom
+}
+
+void drawCrawl() {
+  const float dB = 239 - CR_HORIZON;  // bottom row's distance from the horizon
+  const float D = dB / 2;             // so the bottom row is drawn at 2x
+  const uint16_t bg = BG;
+  for (int y = 0; y < 240; y++) {
+    uint16_t *row = frame + y * 240;
+    for (int x = 0; x < 240; x++) row[x] = bg;
+    float d = y - CR_HORIZON;
+    float v = crScroll - D * (dB / d - 1);  // tape row seen on this screen row
+    if (v < 0) continue;
+    int vi = (int)v;
+    int line = vi / CR_LINE_H, gy = vi % CR_LINE_H;
+    if (line >= crLines || gy >= 7) continue;
+    float fade = (y - 10) / 80.0f;  // fainter towards the top
+    if (fade <= 0) continue;
+    if (fade > 1) fade = 1;
+    const uint8_t *c = CR_RGB[crColor[line]], *b = CR_RGB[CR_BG];
+    uint16_t ink = rgb565(b[0] + (c[0] - b[0]) * fade, b[1] + (c[1] - b[1]) * fade, b[2] + (c[2] - b[2]) * fade);
+    float step = D / d;  // tape pixels per screen pixel
+    const char *txt = crText[line];
+    for (int x = 0; x < 240; x++) {
+      float u = CR_TAPE_W / 2.0f + (x - 119.5f) * step;
+      if (u < 0 || u >= CR_TAPE_W) continue;
+      int ui = (int)u, col = ui / 6, gx = ui % 6;
+      char ch = txt[col];
+      if (gx == 5 || ch <= ' ' || ch > '_') continue;
+      if (FONT5X7[ch - 32][gy] & (0x10 >> gx)) row[x] = ink;
+    }
+  }
+  // A few faint stars behind the text.
+  uint32_t seed = 12345;
+  uint16_t star = rgb565(90, 88, 80);
+  for (int i = 0; i < 45; i++) {
+    seed = seed * 1103515245 + 12345;
+    int x = (seed >> 8) % 240;
+    seed = seed * 1103515245 + 12345;
+    int y = (seed >> 8) % 240;
+    if (frame[y * 240 + x] == bg) frame[y * 240 + x] = star;
+  }
+  // Pause sign, top right.
+  if (crPaused) {
+    for (int y = 8; y < 20; y++) {
+      for (int x = 222; x < 226; x++) frame[y * 240 + x] = GOLD;
+      for (int x = 229; x < 233; x++) frame[y * 240 + x] = GOLD;
+    }
+  }
+  gfx->draw16bitRGBBitmap(0, 0, frame, 240, 240);
+}
+
+void openCrawl(bool chronicle) {
+  if (!frame) frame = (uint16_t *)ps_malloc(240 * 240 * 2);
+  if (!frame) frame = (uint16_t *)malloc(240 * 240 * 2);
+  if (!frame) return;
+  if (chronicle) buildChronicle(); else buildReport();
+  menuOpen = false;
+  messageUntil = 0;
+  crawlOpen = true;
+  crPaused = false;
+  crScroll = 0;
+  crDirty = true;
+  crLastStep = millis();
+}
+
+void closeCrawl() {
+  crawlOpen = false;
+  drawEverything();
+  lastTick = millis();  // the game waited while the crawl was open
+}
+
+void crawlScroll(float by) {
+  crScroll += by;
+  if (crScroll < 0) crScroll = 0;
+  if (crScroll > crEnd()) crScroll = crEnd();
+  crDirty = true;
+}
+
 void setup() {
   Serial.begin(115200);
 
@@ -750,10 +1199,18 @@ void setup() {
   pinMode(PIN_LCD_BL, OUTPUT);
   digitalWrite(PIN_LCD_BL, HIGH);
 
-  newGame();
+  prefs.begin("empyr", false);
+  bool resumed = loadGame();
+  if (!resumed) newGame();
   drawEverything();
   Serial.printf("Empyr %s\n", EMPYR_VERSION);
   startWifi();
+  syncClock();
+  if (resumed) {
+    comeBack();
+    if (setupScreen) reportPending = true;
+    else openCrawl(false);
+  }
   lastTick = millis();
 }
 
@@ -768,6 +1225,10 @@ int plotAt(int tx, int ty) {
   return row * GRID_N + col;
 }
 
+// Where the current touch started and last was.
+int touchStartY = 0, touchLastY = 0;
+bool touchMoved = false, swipeDone = false;
+
 void loop() {
   if (setupMode) dns.processNextRequest();
   server.handleClient();
@@ -779,7 +1240,18 @@ void loop() {
   int tx = 0, ty = 0;
   bool touching = readTouch(tx, ty);
   bool newTouch = touching && !wasTouching;
+  bool released = !touching && wasTouching;
   wasTouching = touching;
+  if (newTouch) {
+    touchStartY = touchLastY = ty;
+    touchMoved = swipeDone = false;
+  }
+  int dragY = 0;
+  if (touching && !newTouch) {
+    if (abs(ty - touchStartY) > 8) touchMoved = true;
+    dragY = ty - touchLastY;
+    touchLastY = ty;
+  }
   bool left = pressed(buttons[0]);
   bool middle = pressed(buttons[1]);
   bool right = pressed(buttons[2]);
@@ -789,10 +1261,53 @@ void loop() {
   if (setupScreen) {
     if (left || middle || right || newTouch) {
       setupScreen = false;
-      drawEverything();
+      if (reportPending) {
+        reportPending = false;
+        openCrawl(false);
+      } else {
+        drawEverything();
+      }
       lastTick = millis();
     }
     delay(10);
+    return;
+  }
+
+  // The story crawl: the game waits while it's open.
+  if (crawlOpen) {
+    unsigned long now = millis();
+    if (touchMoved && dragY != 0) {
+      crPaused = true;
+      crawlScroll(-dragY * 0.6f);  // drag up to move the text on
+    }
+    if (released && !touchMoved) {
+      crPaused = !crPaused;
+      crDirty = true;
+    }
+    if (left) { crPaused = true; crawlScroll(-3 * CR_LINE_H); }
+    if (right) { crPaused = true; crawlScroll(3 * CR_LINE_H); }
+    if (!crPaused) {
+      crawlScroll(CR_SPEED * (now - crLastStep) / 1000.0f);
+      if (crScroll >= crEnd()) crPaused = true;  // rest at the end
+    }
+    crLastStep = now;
+    if (middle) {
+      closeCrawl();
+      return;
+    }
+    if (crDirty && now - crLastDraw >= 30) {
+      drawCrawl();
+      crDirty = false;
+      crLastDraw = now;
+    }
+    delay(5);
+    return;
+  }
+
+  // Swipe down from the top edge: open the chronicle.
+  if (!menuOpen && touching && !swipeDone && touchStartY < GRID_Y * PX && ty - touchStartY > 40) {
+    swipeDone = true;
+    openCrawl(true);
     return;
   }
 
