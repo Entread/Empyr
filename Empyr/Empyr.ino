@@ -50,7 +50,7 @@
 #include "sprites.h"
 #include "crawl_font.h"
 
-#define EMPYR_VERSION "0.9.0"
+#define EMPYR_VERSION "0.9.1"
 
 // ---------- Board pins ----------
 #define PIN_LCD_DC    45
@@ -1652,10 +1652,12 @@ void setup() {
   lastTick = lastInput = millis();
 }
 
-// Which plot is under a touch point, or -1. A tap in the gap counts
-// for the plot to its left or above, so every spot on the grid hits a plot.
+// Which plot is under a touch point, or -1 for the top row. A tap in the gap
+// counts for the plot to its left or above, and a tap in the thin strip left
+// of the grid (where the touch panel reads less well) counts for the first column.
 int plotAt(int tx, int ty) {
-  if (tx < GRID_X * PX || ty < GRID_Y * PX) return -1;
+  if (ty < GRID_Y * PX) return -1;
+  if (tx < GRID_X * PX) tx = GRID_X * PX;
   int col = (tx - GRID_X * PX) / (PITCH * PX);
   int row = (ty - GRID_Y * PX) / (PITCH * PX);
   if (col >= GRID_N) col = GRID_N - 1;
@@ -1771,7 +1773,7 @@ void loop() {
   }
   int dragY = 0;
   if (touching && !newTouch) {
-    if (abs(ty - touchStartY) > 8 || abs(tx - touchStartX) > 8) touchMoved = true;
+    if (abs(ty - touchStartY) > 14 || abs(tx - touchStartX) > 14) touchMoved = true;  // allow a little wobble in a tap
     dragY = ty - touchLastY;
     touchLastY = ty;
   }
