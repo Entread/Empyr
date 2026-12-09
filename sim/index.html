@@ -43,7 +43,7 @@ button,input{font:inherit;color:inherit}
 .btns button:active,.btns button.on{transform:translateY(2px);box-shadow:0 1px 0 #aaa597}
 .hint{margin:0;color:var(--mute);font-size:13px;text-align:center}
 </style>
-<header class="top"><h1>Empyr simulator</h1><p>Simulator <span id="ver">0.9.0</span> · the board runs 0.6.0</p></header>
+<header class="top"><h1>Empyr simulator</h1><p>Simulator <span id="ver">0.10.0</span> · the board runs 0.6.0</p></header>
 <main class="wrap">
 <section>
 <div class="dev">
@@ -155,6 +155,17 @@ house3:["........#...","....##..#...","...#..#.#...","..#....##...",".##########
 mine:["............","............","....####....","...#....#...","..#.####.#..",".#.#....#.#.","#..#....#..#","...#....#...","#..#....#..#","..##....##..","#..........#","############"],
 workshop:["............","..#.........",".###........","..#.#.......","....#.......",".....#......","..########..","...######...","....####....","....####....","..########..","............"],
 university:[".....##.....","....####....","...######...","..########..",".##########.","..#.#..#.#..","..#.#..#.#..","..#.#..#.#..","..#.#..#.#..",".##########.","############","............"],
+wolf:["............", "............", ".........#..", "........###.", "#......####.", ".######..#..", ".#######....", ".########...", ".##....##...", ".#.....#....", ".#.....#....", "............"],
+boar:["............", "............", ".....#.#.#..", "...#######..", "..##.######.", ".##########.", "###########.", "#.#########.", "...#######..", "...##...##..", "...#....#...", "............"],
+beast:["............", "............", "............", "............", "..#.#.#.....", ".#########..", "##.#######.#", "############", ".#.#...#.#..", "............", "............", "............"],
+bandit:["............", "....###.....", "...#####....", "...#.#.#....", "....###.....", "...#####.#..", "..#.###.#...", "....###.....", "....#.#.....", "...##.##....", "............", "............"],
+troll:["....####....", "...#.##.#...", "...######...", "..##.##.##..", ".#.######.#.", "#..######..#", "...######...", "...##..##...", "...##..##...", "..###..###..", "............", "............"],
+dragon:["..#.........", "..##........", "..###.....#.", "..####...###", "..#####.##.#", "..######.#..", "#.#######...", "#########...", ".#.##..##...", "...#...#....", "............", "............"],
+den:["............", "............", "....####....", "..##....##..", ".#........#.", "#...####...#", "#..#....#..#", "#..#....#..#", "############", "............", "............", "............"],
+cave:["....#####...", "...#.....#..", "..#.#####.#.", ".#.#.....#.#", "#.#.......#.", "#.#.......#.", "#.#.......#.", "############", "............", "............", "............", "............"],
+camp:["............", ".....#......", "....#.#.....", "...#...#....", "..#..#..#...", ".#..###..#..", "#...###...#.", "###########.", "............", "........#...", ".......###..", "......#####."],
+nest:["#..#....#..#", "#..#.#..#.#.", ".#.#.#.#..#.", ".#.#.#.#.#..", "..##.###.#..", "..########..", ".##########.", "############", "............", "............", "............", "............"],
+farmBroken:["............", "#.#...#.#...", "###.##..###.", "............", ".#...#.#..#.", "##.###..####", "............", "#.#.....#.#.", "###.##.##.#.", "............", ".#.#...#...#", "##..###.##.#"],
 idle:["............","........###.",".........#..","........###.","............","............","............","............","............","............","............","............"]};
 const I = {food:["..#..",".###.","..#..",".###.","..#.."],mat:["#####","#.#.#","#####",".#.#.","#####"],know:["##.##","#.#.#","#.#.#","#.#.#","##.##"],ppl:["..#..",".###.","..#..",".#.#.",".#.#."]};
 const DIG = ["### #.# #.# #.# ###",".#. ##. .#. .#. ###","### ..# ### #.. ###","### ..# .## ..# ###","#.# #.# ### ..# ..#","### #.. ### ..# ###","### #.. ### #.# ###","### ..# ..# .#. .#.","### #.# ### #.# ###","### #.# ### ..# ###"].map(s=>s.split(' '));
@@ -164,9 +175,10 @@ const F = {A:".###. #...# #...# ##### #...# #...# #...#",B:"####. #...# #...# ##
 "!":"..#.. ..#.. ..#.. ..#.. ..#.. ..... ..#..","-":"..... ..... ..... ##### ..... ..... .....","+":"..... ..#.. ..#.. ##### ..#.. ..#.. .....","%":"##... ##..# ...#. ..#.. .#... #..## ...##","/":"..... ....# ...#. ..#.. .#... #.... .....",":":"..... .##.. .##.. ..... .##.. .##.. .....","'":".##.. ..#.. .#... ..... ..... ..... .....",".":"..... ..... ..... ..... ..... .##.. .##.."};
 
 // ---------- Rules ----------
-const DEF = {age1:50,age2:120,age3:220,ageTime:20,ageBonus:25,roomPerAge:1,costMine:15,costWorkshop:30,costUniversity:45,timeMine:10,timeWorkshop:14,timeUniversity:20,mine:0.3,university:0.5,workshopBoost:50,gameLength:1440,idleSec:60,watchSec:6,engagedSec:0.5,slowAfter:2,idleAfter:10,startFood:20,startMat:20,startPeople:3,costHouse:15,costFarm:10,costLumber:8,costLibrary:25,timeHouse:12,timeFarm:8,timeLumber:8,timeLibrary:16,farm:0.5,riverFarm:0.8,camp:0.2,library:0.2,townFood:0.1,townMat:0.05,townKnow:0.05,eat:0.1,foodToGrow:20,personCost:10,ticksToGrow:15,ticksToStarve:20,baseHousing:5,perHouse:4};
-const FW = {age1:"knowledge for Bronze age",age2:"knowledge for Iron age",age3:"knowledge for Medieval age",ageTime:"ticks to change age",ageBonus:"% more output per age",roomPerAge:"extra room per house per age",costMine:"BUILD_COST mine",costWorkshop:"BUILD_COST workshop",costUniversity:"BUILD_COST university",timeMine:"BUILD_TICKS mine",timeWorkshop:"BUILD_TICKS workshop",timeUniversity:"BUILD_TICKS university",mine:"MATERIALS_PER_MINE",university:"KNOWLEDGE_PER_UNIVERSITY",workshopBoost:"% faster building per workshop",gameLength:"GAME_LENGTH (ticks)",idleSec:"IDLE seconds per tick",watchSec:"WATCHING seconds per tick",engagedSec:"ENGAGED seconds per tick",slowAfter:"minutes before Engaged slows to Watching",idleAfter:"further minutes before Idle and dim",startFood:"start food",startMat:"start materials",startPeople:"start people",costHouse:"BUILD_COST house",costFarm:"BUILD_COST farm",costLumber:"BUILD_COST lumber camp",costLibrary:"BUILD_COST library",timeHouse:"BUILD_TICKS house",timeFarm:"BUILD_TICKS farm",timeLumber:"BUILD_TICKS lumber camp",timeLibrary:"BUILD_TICKS library",farm:"FOOD_PER_FARM",riverFarm:"FOOD_PER_RIVER_FARM",camp:"MATERIALS_PER_CAMP",library:"KNOWLEDGE_PER_LIBRARY",townFood:"TOWN_FOOD",townMat:"TOWN_MATERIALS",townKnow:"TOWN_KNOWLEDGE",eat:"FOOD_EATEN_PER_PERSON",foodToGrow:"FOOD_TO_GROW",personCost:"FOOD_COST_OF_PERSON",ticksToGrow:"TICKS_TO_GROW",ticksToStarve:"TICKS_TO_STARVE",baseHousing:"BASE_HOUSING",perHouse:"HOUSING_PER_HOUSE"};
-const GROUPS = [["Pace",[["gameLength","Game length (ticks)"],["idleSec","Idle: seconds per tick"],["watchSec","Watching: seconds per tick"],["engagedSec","Engaged: seconds per tick"],["slowAfter","Slow to Watching after (min)"],["idleAfter","Then Idle after (min)"]]],
+const DEF = {raidGrace:120,raidRate:0.002,raidTicks:20,lairStart:10,lairGrow:40,lairMax:60,eatRate:0.5,stealRate:0.3,repairTicks:6,age1:50,age2:120,age3:220,ageTime:20,ageBonus:25,roomPerAge:1,costMine:15,costWorkshop:30,costUniversity:45,timeMine:10,timeWorkshop:14,timeUniversity:20,mine:0.3,university:0.5,workshopBoost:50,gameLength:1440,idleSec:60,watchSec:6,engagedSec:0.5,slowAfter:2,idleAfter:10,startFood:20,startMat:20,startPeople:3,costHouse:15,costFarm:10,costLumber:8,costLibrary:25,timeHouse:12,timeFarm:8,timeLumber:8,timeLibrary:16,farm:0.5,riverFarm:0.8,camp:0.2,library:0.2,townFood:0.1,townMat:0.05,townKnow:0.05,eat:0.1,foodToGrow:20,personCost:10,ticksToGrow:15,ticksToStarve:20,baseHousing:5,perHouse:4};
+const FW = {raidGrace:"ticks before the first raid",raidRate:"raid chance per tick per 10 lair strength",raidTicks:"ticks a raid lasts",lairStart:"lair starting strength",lairGrow:"ticks per +1 lair strength",lairMax:"lair strongest",eatRate:"food eaten per raid tick",stealRate:"materials stolen per raid tick",repairTicks:"ticks to repair a trampled building",age1:"knowledge for Bronze age",age2:"knowledge for Iron age",age3:"knowledge for Medieval age",ageTime:"ticks to change age",ageBonus:"% more output per age",roomPerAge:"extra room per house per age",costMine:"BUILD_COST mine",costWorkshop:"BUILD_COST workshop",costUniversity:"BUILD_COST university",timeMine:"BUILD_TICKS mine",timeWorkshop:"BUILD_TICKS workshop",timeUniversity:"BUILD_TICKS university",mine:"MATERIALS_PER_MINE",university:"KNOWLEDGE_PER_UNIVERSITY",workshopBoost:"% faster building per workshop",gameLength:"GAME_LENGTH (ticks)",idleSec:"IDLE seconds per tick",watchSec:"WATCHING seconds per tick",engagedSec:"ENGAGED seconds per tick",slowAfter:"minutes before Engaged slows to Watching",idleAfter:"further minutes before Idle and dim",startFood:"start food",startMat:"start materials",startPeople:"start people",costHouse:"BUILD_COST house",costFarm:"BUILD_COST farm",costLumber:"BUILD_COST lumber camp",costLibrary:"BUILD_COST library",timeHouse:"BUILD_TICKS house",timeFarm:"BUILD_TICKS farm",timeLumber:"BUILD_TICKS lumber camp",timeLibrary:"BUILD_TICKS library",farm:"FOOD_PER_FARM",riverFarm:"FOOD_PER_RIVER_FARM",camp:"MATERIALS_PER_CAMP",library:"KNOWLEDGE_PER_LIBRARY",townFood:"TOWN_FOOD",townMat:"TOWN_MATERIALS",townKnow:"TOWN_KNOWLEDGE",eat:"FOOD_EATEN_PER_PERSON",foodToGrow:"FOOD_TO_GROW",personCost:"FOOD_COST_OF_PERSON",ticksToGrow:"TICKS_TO_GROW",ticksToStarve:"TICKS_TO_STARVE",baseHousing:"BASE_HOUSING",perHouse:"HOUSING_PER_HOUSE"};
+const GROUPS = [["Wilds and raids",[["raidGrace","No raids before tick"],["raidRate","Raid chance per tick (per 10 strength)"],["raidTicks","Ticks a raid lasts"],["lairStart","Lair starting strength"],["lairGrow","Ticks per +1 strength"],["lairMax","Lair strongest"],["eatRate","Food eaten per raid tick"],["stealRate","Materials stolen per raid tick"],["repairTicks","Ticks to repair"]]],
+["Pace",[["gameLength","Game length (ticks)"],["idleSec","Idle: seconds per tick"],["watchSec","Watching: seconds per tick"],["engagedSec","Engaged: seconds per tick"],["slowAfter","Slow to Watching after (min)"],["idleAfter","Then Idle after (min)"]]],
 ["Ages",[["age1","Bronze: knowledge"],["age2","Iron: knowledge"],["age3","Medieval: knowledge"],["ageTime","Ticks to change age"],["ageBonus","% more output per age"],["roomPerAge","Extra room per house per age"],["workshopBoost","% faster building per workshop"]]],
 ["Start",[["startFood","Food"],["startMat","Materials"],["startPeople","People"]]],
 ["Cost in materials",[["costFarm","Farm"],["costLumber","Lumber camp"],["costHouse","House"],["costLibrary","Library"],["costMine","Mine"],["costWorkshop","Workshop"],["costUniversity","University"]]],
@@ -214,8 +226,76 @@ function makeWorld(seed) {
     return {name: w.n, theme: w.th, t};
   });
 }
+// ---------- Creatures ----------
+// fx: what a raid does. eat food, trample (breaks the building), steal materials,
+// smash (breaks it and scares workers off the plots around it).
+const CREATURES = {
+  wolf:   {name: "WOLVES",       lair: "WOLF DEN",    lairSpr: "den",  age: 0, fx: "eat",     anim: "sparks"},
+  boar:   {name: "BOARS",        lair: "BOAR DEN",    lairSpr: "den",  age: 0, fx: "eat",     anim: "sparks"},
+  beast:  {name: "MARSH BEASTS", lair: "BEAST NEST",  lairSpr: "nest", age: 0, fx: "trample", anim: "sparks"},
+  bandit: {name: "BANDITS",      lair: "BANDIT CAMP", lairSpr: "camp", age: 1, fx: "steal",   anim: "flames"},
+  troll:  {name: "TROLLS",       lair: "TROLL CAVE",  lairSpr: "cave", age: 2, fx: "smash",   anim: "sparks"},
+  dragon: {name: "THE DRAGON",   lair: "DRAGON CAVE", lairSpr: "cave", age: 3, fx: "smash",   anim: "flames"}};
+const MAP_CREATURE = ["troll", "bandit", "wolf", "boar", null, "bandit", "beast", "beast", "dragon"];
+function makeWilds() {
+  return MAP_CREATURE.map((c, m) => {
+    if (!c) return null;
+    const ok = [];
+    for (let k = 0; k < CELLS; k++) if (G.world[m].t[k] !== RIVER || c === "beast") ok.push(k);
+    return {c, lair: ok[Math.floor(Math.random() * ok.length)], str: Math.round(T.lairStart), mobs: [], active: CREATURES[c].age <= (G.age || 0)};
+  });
+}
+const mobCount = w => Math.min(4, 1 + Math.floor(w.str / 15));
+const near = k => [k - N, k + N, k % N ? k - 1 : -1, k % N < N - 1 ? k + 1 : -1].filter(j => j >= 0 && j < CELLS);
+// One tick of the wilds: lairs grow, creatures wander, and now and then a raid starts.
+function wildsTick() {
+  G.wild.forEach((w, m) => {
+    if (!w) return;
+    if (!w.active && CREATURES[w.c].age <= G.age) { w.active = true; addEvent(EV.LAIR, m); }
+    if (!w.active) return;
+    if (G.tick % Math.max(1, Math.round(T.lairGrow)) === 0) w.str = Math.min(Math.round(T.lairMax), w.str + 1);
+    while (w.mobs.length < mobCount(w)) { const n = near(w.lair); w.mobs.push(n[Math.floor(Math.random() * n.length)]); }
+    w.mobs = w.mobs.map(k => { if (Math.random() < 0.3) { const n = near(k); return n[Math.floor(Math.random() * n.length)]; } return k; });
+    if (!G.raid && G.tick > T.raidGrace && Math.random() < T.raidRate * w.str / 10) startRaid(m);
+  });
+  if (G.raid) raidTick();
+}
+function startRaid(m) {
+  const w = G.wild[m], fx = CREATURES[w.c].fx;
+  const targets = [];
+  G.plots.forEach((p, k) => { if (p.built && p.b !== TOWN && !p.broken && (fx === "eat" || fx === "trample" ? p.b === FARM : true)) targets.push(k); });
+  if (!targets.length) return;
+  const k = targets[Math.floor(Math.random() * targets.length)];
+  G.raid = {m, c: w.c, plot: k, left: Math.round(T.raidTicks), lost: 0};
+  addEvent(EV.RAID, G.plots[k].b, m);
+  if ((fx === "trample" || fx === "smash") && !G.plots[k].broken) { G.plots[k].broken = true; G.plots[k].fix = 0; addEvent(EV.BROKEN, G.plots[k].b); }
+}
+function raidTick() {
+  const r = G.raid, fx = CREATURES[r.c].fx;
+  if (fx === "eat") { const a = Math.min(G.food, h(T.eatRate)); G.food -= a; r.lost += a; }
+  if (fx === "steal") { const a = Math.min(G.mat, h(T.stealRate)); G.mat -= a; r.lost += a; }
+  if (--r.left <= 0) { addEvent(EV.RAID_END, r.m, Math.round(r.lost / 100)); G.raid = null; }
+}
+// Plots nobody can work this tick: the raided plot, and around it when trolls or the dragon smash.
+function scared() {
+  const out = new Set();
+  if (!G.raid) return out;
+  out.add(G.raid.plot);
+  if (CREATURES[G.raid.c].fx === "smash") near(G.raid.plot).forEach(k => out.add(k));
+  return out;
+}
+
 const mapName = i => i === HOME ? "HOME" : G.world[i].name;
-const viewPlots = () => G.view === HOME ? G.plots : G.world[G.view].t.map(t => ({t, b: NONE}));
+// What each plot of a map shows. Wild maps: terrain, the lair (if awake) and wandering creatures.
+function wildPlots(m) {
+  const w = G.wild[m], out = G.world[m].t.map(t => ({t, b: NONE}));
+  if (w && w.active) {
+    out[w.lair].spr = CREATURES[w.c].lairSpr; out[w.lair].label = CREATURES[w.c].lair;
+    w.mobs.forEach(k => { if (k !== w.lair) { out[k].spr = w.c; out[k].label = CREATURES[w.c].name; } });
+  }
+  return out;
+}
+const viewPlots = () => G.view === HOME ? G.plots : wildPlots(G.view);
 let world = null;  // the world view while it's open: {i: highlighted map, hold: opened by holding M}
 
 const cv = document.getElementById('cv'), cx = cv.getContext('2d');
@@ -233,8 +313,8 @@ let G, sel, menu = null, msg = null, rate = {f:0,m:0,k:0}, quiet = false;
 const say = (text, ms = 1500, color = INK) => { if (!quiet && !cr.open) msg = {text, until: performance.now() + ms, color}; };
 
 // ---------- Events (same as the firmware) ----------
-const EV = {NEWGAME:0, AWAY:1, BUILT:2, GREW:3, STARVED:4, FOOD_OUT:5, FULL:6, KNOWLEDGE:7, END:8, AGE:9, SOLD:10};
-const mood = k => (k === EV.BUILT || k === EV.GREW || k === EV.KNOWLEDGE || k === EV.END || k === EV.AGE) ? 1 : (k === EV.STARVED || k === EV.FOOD_OUT || k === EV.FULL) ? -1 : 0;
+const EV = {NEWGAME:0, AWAY:1, BUILT:2, GREW:3, STARVED:4, FOOD_OUT:5, FULL:6, KNOWLEDGE:7, END:8, AGE:9, SOLD:10, RAID:11, RAID_END:12, BROKEN:13, REPAIRED:14, LAIR:15};
+const mood = k => (k === EV.BUILT || k === EV.GREW || k === EV.KNOWLEDGE || k === EV.END || k === EV.AGE || k === EV.REPAIRED) ? 1 : (k === EV.STARVED || k === EV.FOOD_OUT || k === EV.FULL || k === EV.RAID || k === EV.BROKEN || k === EV.LAIR) ? -1 : 0;
 const moodColor = m => m > 0 ? GOOD : m < 0 ? BAD : INK;
 function duration(m) {
   const d = Math.floor(m / 1440), h = Math.floor(m / 60) % 24, mi = m % 60, pl = (n, w) => n + ' ' + w + (n === 1 ? '' : 'S');
@@ -253,6 +333,11 @@ function eventText(e) {
     case EV.END: return "THE DAY ENDED WITH A SCORE OF " + e.b + ".";
     case EV.AGE: return "THE " + AGE_NAMES[e.b] + " AGE BEGAN.";
     case EV.SOLD: return "A " + BNAME[e.a] + " WAS TORN DOWN FOR " + e.b + " MATERIALS.";
+    case EV.RAID: return CREATURES[MAP_CREATURE[e.b]].name + " FROM THE " + G.world[e.b].name + " RAIDED THE " + BNAME[e.a] + "!";
+    case EV.RAID_END: { const c = CREATURES[MAP_CREATURE[e.a]]; return c.name + " WENT BACK TO THE " + G.world[e.a].name + "." + (c.fx === "eat" ? " THEY ATE " + e.b + " FOOD." : c.fx === "steal" ? " THEY TOOK " + e.b + " MATERIALS." : ""); }
+    case EV.BROKEN: return "THE " + BNAME[e.a] + " WAS WRECKED. A WORKER MUST REPAIR IT.";
+    case EV.REPAIRED: return "THE " + BNAME[e.a] + " WAS REPAIRED.";
+    case EV.LAIR: { const c = CREATURES[MAP_CREATURE[e.a]]; return c.name === "THE DRAGON" ? "THE DRAGON WOKE IN THE " + G.world[e.a].name + "." : c.name + " MADE A " + c.lair.split(" ")[1] + " IN THE " + G.world[e.a].name + "."; }
   }
   return "";
 }
@@ -266,6 +351,10 @@ function eventShort(e) {
     case EV.KNOWLEDGE: return "KNOWLEDGE " + e.b;
     case EV.END: return "GAME OVER";
     case EV.AGE: return AGE_NAMES[e.b] + " AGE!";
+    case EV.RAID: { const n = CREATURES[MAP_CREATURE[e.b]].name, l = n + " RAID " + BSHORT[e.a] + "!"; return l.length <= 18 ? l : n + " RAID!"; }
+    case EV.BROKEN: return BSHORT[e.a] + " WRECKED!";
+    case EV.REPAIRED: return BSHORT[e.a] + " REPAIRED";
+    case EV.LAIR: { const n = CREATURES[MAP_CREATURE[e.a]].name; return n === "THE DRAGON" ? "THE DRAGON WAKES!" : n + " APPEAR!"; }
   }
   return "";
 }
@@ -282,9 +371,10 @@ const eventList = () => { const out = [], from = Math.max(0, G.eventCount - MAX_
 // ---------- Game ----------
 function newGame() {
   const keep = G && G.speed != null ? G.speed : 2;
-  G = {speed: keep, over: false, age: 0, advancing: null, view: HOME, world: makeWorld(Math.random() * 4294967296), plots: [], food: h(T.startFood), mat: h(T.startMat), know: 0, people: Math.round(T.startPeople), grow: 0, starve: 0, tick: 0, foodOut: false, fullWarned: false, knowM: 0, events: [], eventCount: 0};
+  G = {speed: keep, over: false, age: 0, advancing: null, view: HOME, world: makeWorld(Math.random() * 4294967296), plots: [], food: h(T.startFood), mat: h(T.startMat), know: 0, people: Math.round(T.startPeople), grow: 0, starve: 0, tick: 0, foodOut: false, fullWarned: false, knowM: 0, events: [], eventCount: 0, raid: null};
   for (let i = 0; i < CELLS; i++) G.plots.push({t: MAP[(i / N) | 0][i % N], b: NONE, prog: 0, built: false, worked: false});
   G.plots[TOWNP].b = TOWN; G.plots[TOWNP].built = true;
+  G.wild = makeWilds();
   sel = TOWNP; menu = null; msg = null; rate = {f:0,m:0,k:0};
   addEvent(EV.NEWGAME);
   renderLog();
@@ -294,8 +384,11 @@ const housing = () => Math.round(T.baseHousing) + G.plots.filter(p => p.b === HO
 function assignWorkers() {
   let free = G.people;
   for (const p of G.plots) p.worked = false;
-  for (let pass = 0; pass < 4; pass++) for (const p of G.plots) {
+  const fear = scared();
+  for (let pass = 0; pass < 4; pass++) for (const [k, p] of G.plots.entries()) {
     if (free === 0) return 0;
+    if (fear.has(k)) continue;
+    if (p.broken) { if (pass === 1) { p.worked = true; free--; } continue; }  // repairs come with building sites
     // Who gets a worker first: farms, building sites, workshops, camps and mines, then libraries and universities.
     const wants = pass === 0 ? p.built && p.b === FARM : pass === 1 ? p.b !== NONE && !p.built || p.built && p.b === WORKSHOP : pass === 2 ? p.built && (p.b === LUMBER || p.b === MINE) : p.built && (p.b === LIBRARY || p.b === UNIVERSITY);
     if (wants) { p.worked = true; free--; }
@@ -317,8 +410,13 @@ function gameTick() {
       if (!quiet) openAgeCrawl(G.age);
     }
   }
+  wildsTick();
   for (const p of G.plots) {
     if (!p.worked) continue;
+    if (p.broken) {
+      if (++p.fix >= T.repairTicks) { p.broken = false; p.fix = 0; addEvent(EV.REPAIRED, p.b); }
+      continue;
+    }
     if (!p.built) {
       p.prog += speed;
       if (p.prog >= btime(p.b)) { p.built = true; addEvent(EV.BUILT, p.b); }
@@ -374,7 +472,12 @@ function endGame() {
 const canBuild = (k, t) => G.age < AGE_UNLOCK[k] ? false : k === FARM ? t === GRASS || t === RIVER : k === LUMBER ? t === FOREST : k === MINE ? t === HILLS : (k === HOUSE || k === LIBRARY || k === WORKSHOP || k === UNIVERSITY) ? t === GRASS : false;
 // A menu is a title and a list of {label, cost, go}; the last is always CANCEL.
 function openMenuOrInfo() {
-  if (G.view !== HOME) return say("WILDS: NOT YOURS", 1800, BAD);
+  if (G.view !== HOME) {
+    const w = G.wild[G.view];
+    if (w && w.active && sel === w.lair) return say(CREATURES[w.c].lair + " STR " + w.str, 2500, BAD);
+    if (w && w.active && w.mobs.includes(sel)) return say(CREATURES[w.c].name, 1800, BAD);
+    return say("WILDS: NOT YOURS", 1800, BAD);
+  }
   const p = G.plots[sel];
   if (p.b !== NONE && p.b !== TOWN) {
     // Any building but the town center can be sold for 90% of its cost; CANCEL is picked first.
@@ -411,7 +514,7 @@ function sell(i) {
   const p = G.plots[i], v = sellValue(p.b);
   G.mat += h(v);
   addEvent(EV.SOLD, p.b, v);
-  p.b = NONE; p.built = false; p.prog = 0; p.worked = false;
+  p.b = NONE; p.built = false; p.prog = 0; p.worked = false; p.broken = false;
   say("SOLD +" + v + " MATERIALS", 2000, GOOD);
   saveGame();
 }
@@ -434,7 +537,7 @@ function startAge(to) {
 const SAVE_KEY = 'empyr-sim-save-v2';
 function saveGame() { try { localStorage.setItem(SAVE_KEY, JSON.stringify({savedAt: Date.now(), G})); } catch (e) {} }
 function loadGame() {
-  try { const s = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null'); if (s && s.G && s.G.plots && s.G.plots.length === CELLS) { G = s.G; if (G.age == null) { G.age = 0; G.advancing = null; } if (G.speed == null) G.speed = 2; if (G.over == null) G.over = false; if (!G.world) { G.world = makeWorld(Math.random() * 4294967296); G.view = HOME; } sel = TOWNP; return s.savedAt; } } catch (e) {}
+  try { const s = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null'); if (s && s.G && s.G.plots && s.G.plots.length === CELLS) { G = s.G; if (G.age == null) { G.age = 0; G.advancing = null; } if (G.speed == null) G.speed = 2; if (G.over == null) G.over = false; if (!G.world) { G.world = makeWorld(Math.random() * 4294967296); G.view = HOME; } if (!G.wild) { G.wild = makeWilds(); G.raid = null; } sel = TOWNP; return s.savedAt; } } catch (e) {}
   return 0;
 }
 let report = null;
@@ -611,7 +714,7 @@ function tap(x, y) {
     const col = Math.min(N - 1, (Math.max(0, x - GX * PX) / (PITCH * PX)) | 0), row = Math.min(N - 1, ((y - GY * PX) / (PITCH * PX)) | 0);
     const i = row * N + col;
     if (i === sel) openMenuOrInfo();
-    else { sel = i; const p = viewPlots()[i]; say(p.b === NONE ? TNAME[p.t] : BNAME[p.b]); }
+    else { sel = i; const p = viewPlots()[i]; say(p.label || (p.b === NONE ? TNAME[p.t] : BNAME[p.b])); }
   }
   draw();
 }
@@ -650,11 +753,49 @@ function drawWorld() {
     const plots = i === HOME ? G.plots : G.world[i].t.map(t => ({t, b: NONE}));
     cx.fillStyle = i === HOME ? INK : DIMC;
     plots.forEach((p, k) => mini(p.b === NONE ? S[TSPR[p.t]] : S[sprite(p.b)], x + 6 + (k % N) * 12, y + 4 + ((k / N) | 0) * 12));
+    const w = G.wild[i];
+    if (w && w.active) { rect(x + 20, y + 18, 32, 32, BG); cx.fillStyle = INK; S[w.c].forEach((r, ry) => { for (let rx = 0; rx < 12; rx++) if (r[rx] === '#') cx.fillRect(x + 22 + rx * 2, y + 20 + ry * 2, 2, 2); }); }
+    if (i === HOME && G.raid) { cx.fillStyle = '#ffd23f'; cx.fillRect(x + 60, y + 6, 6, 6); }
     cx.lineWidth = i === world.i ? 2 : 1;
     cx.strokeStyle = i === world.i ? '#ffd23f' : i === G.view ? INK : '#34322c';
     cx.strokeRect(x + 1, y + 1, 70, 66);
   }
 }
+// ---------- Raid animation ----------
+// Sparks: two sets of yellow crosses take turns. Flames: specks and broken strokes rising
+// from the ground, new every frame, orange low and yellow high. Both drawn around the plot.
+const SPARKS = [[[-2, -2, 1], [38, 0, 0], [0, 38, 0], [37, 37, 1], [18, -5, 0]], [[18, -4, 1], [40, 16, 0], [16, 40, 1], [-4, 20, 0], [34, 4, 0], [4, 33, 0]]];
+function drawSpark(x, y, big) {
+  const u = big ? 2 : 1;
+  cx.fillRect(x - u, y - 3 * u, 2 * u, 6 * u); cx.fillRect(x - 3 * u, y - u, 6 * u, 2 * u);
+}
+function drawFlames(X, Y, seed0) {
+  let seed = seed0 >>> 0;
+  const rnd = () => (seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) / 4294967296;
+  for (let c = 0; c < 9; c++) {
+    let x = -9 + c * 6 + Math.floor(rnd() * 3);
+    const len = 12 + Math.floor(rnd() * 28);
+    for (let t = 0; t <= len; t += 2) {
+      x += Math.floor(rnd() * 3) - 1;
+      if (rnd() < 0.4) continue;
+      cx.fillStyle = t > len * 0.6 ? '#ffd23f' : '#ff8a3d';
+      cx.fillRect(X + x, Y + 36 - t, 2, 2);
+    }
+    if (rnd() < 0.7) { cx.fillStyle = '#ffd23f'; cx.fillRect(X + x + Math.floor(rnd() * 5) - 2, Y + 36 - len - 4 - Math.floor(rnd() * 6), 1, 1); }
+  }
+}
+function drawAttack(ox, oy, c) {
+  const X = ox * PX, Y = oy * PX, now = performance.now();
+  if (CREATURES[c].anim === "flames") drawFlames(X, Y, Math.floor(now / 160) * 2654435761);
+  cx.fillStyle = INK; blit(S[c], ox, oy);
+  if (CREATURES[c].anim === "sparks") { cx.fillStyle = '#ffd23f'; SPARKS[Math.floor(now / 330) % 2].forEach(([x, y, b]) => drawSpark(X + x, Y + y, b)); }
+}
+function drawDebris(ox, oy) {
+  if (Math.floor(performance.now() / 400) % 2) return;
+  cx.fillStyle = '#ffd23f';
+  [[-3, 4], [37, 10], [-3, 28], [36, 33], [14, -3], [25, 38]].forEach(([dx, dy]) => cx.fillRect(ox * PX + dx, oy * PX + dy, 3, 3));
+}
+
 function draw() {
   cv.style.filter = screenOff ? 'brightness(0)' : dim ? 'brightness(0.3)' : '';
   if (cr.open) return drawCrawl();
@@ -681,7 +822,11 @@ function draw() {
   viewPlots().forEach((p, i) => {
     const ox = GX + (i % N) * PITCH, oy = GY + ((i / N) | 0) * PITCH;
     cx.fillStyle = INK;
-    if (p.b === NONE) blit(S[TSPR[p.t]], ox, oy);
+    const raided = G.view === HOME && G.raid && G.raid.plot === i;
+    if (raided) drawAttack(ox, oy, G.raid.c);
+    else if (p.spr) blit(S[p.spr], ox, oy);
+    else if (p.b === NONE) blit(S[TSPR[p.t]], ox, oy);
+    else if (p.broken) { blit(S[p.b === FARM ? 'farmBroken' : sprite(p.b)], ox, oy); drawDebris(ox, oy); rect((ox + 1) * PX, (oy + 11) * PX, Math.floor(p.fix * 10 / T.repairTicks) * PX, PX, INK); }
     else if (!p.built) { blit(S.scaffold, ox, oy); rect((ox + 1) * PX, (oy + 11) * PX, Math.floor(Math.min(1, p.prog / btime(p.b)) * 10) * PX, PX, INK); }
     else {
       blit(S[sprite(p.b)], ox, oy);
@@ -849,6 +994,7 @@ function renderStats() {
     ["Food", fmt(G.food) + " " + sgn(rate.f)],
     ["Materials", fmt(G.mat) + " " + sgn(rate.m)],
     ["Knowledge", fmt(G.know) + " " + sgn(rate.k)],
+    ["Raid", G.raid ? `<small class="dn">${CREATURES[G.raid.c].name.toLowerCase()} on the ${BNAME[G.plots[G.raid.plot].b].toLowerCase()}, ${G.raid.left} ticks left</small>` : '<small>none</small>'],
     ["Age", AGE_NAMES[G.age].toLowerCase().replace(/^./, c => c.toUpperCase()) + (G.advancing ? ` <small>→ ${AGE_NAMES[G.advancing.to].toLowerCase()} ${Math.floor(G.advancing.prog * 100 / T.ageTime)}%</small>` : G.age < 3 ? ` <small>next: ${ageCost(G.age + 1)} knowledge</small>` : '')],
     ["People", `${G.people} <small>of ${housing()} room</small>`],
     ["Idle workers", String(idle)],
@@ -869,7 +1015,7 @@ tune.addEventListener('input', e => { const k = e.target.id.slice(2); const v = 
 document.getElementById('defaults').addEventListener('click', () => { T = Object.assign({}, DEF); for (const k in DEF) document.getElementById('t-' + k).value = T[k]; mark(); save(); renderStats(); });
 document.getElementById('copy').addEventListener('click', async () => {
   const changed = Object.keys(DEF).filter(k => T[k] !== DEF[k]);
-  const lines = ["Empyr sim settings (simulator 0.9.0)", changed.length ? "Changed:" : "No changes from the firmware.", ...changed.map(k => `  ${FW[k]}: ${DEF[k]} -> ${T[k]}`)];
+  const lines = ["Empyr sim settings (simulator 0.10.0)", changed.length ? "Changed:" : "No changes from the firmware.", ...changed.map(k => `  ${FW[k]}: ${DEF[k]} -> ${T[k]}`)];
   const s = lines.join('\n'), out = document.getElementById('out'), btn = document.getElementById('copy');
   out.value = s; out.hidden = false;
   try { await navigator.clipboard.writeText(s); btn.textContent = 'Copied'; } catch (e) { out.select(); btn.textContent = 'Select and copy below'; }
