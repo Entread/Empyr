@@ -50,7 +50,7 @@
 #include "sprites.h"
 #include "crawl_font.h"
 
-#define EMPYR_VERSION "0.8.1"
+#define EMPYR_VERSION "0.9.0"
 
 // ---------- Board pins ----------
 #define PIN_LCD_DC    45
@@ -83,6 +83,7 @@ const uint16_t GOOD_INK = 0x7E91; // #7fd18b, green: good news
 const uint16_t BAD_INK  = 0xFE87; // #ffd23f, yellow: problems and bad news
 const uint16_t GOLD_INK = 0xF5C7; // #f0b93a, the score and the crawl's pause sign
 const uint16_t DIM_INK  = 0x8C2F; // #8a867a, gray
+const uint16_t FRAME_INK = 0x3185; // #34322c, dark frames in the world view
 const int PX = 3;             // one art pixel = 3 x 3 screen pixels
 
 // Layout in art pixels: an 8-pixel status bar, then a 5 x 5 grid of
@@ -170,7 +171,19 @@ bool gameOver = false, newBest = false;
 uint8_t speedChoice = 2;      // the speed the player picked
 uint8_t curSpeed = 2;         // the speed now, after slowing down on its own
 bool dimmed = false;
-bool screenOff = false;      // backlight off from the town center; the game keeps running
+bool screenOff = false;
+
+// ---------- The world: 3 x 3 maps, home in the middle ----------
+// The wild maps are made from a seed, so only the seed is saved.
+const int HOME_MAP = 4;
+enum Theme { TH_HOME, TH_MOUNTAIN, TH_HILLS, TH_FOREST, TH_RIVER };
+const char *MAP_NAMES[9] = {"HIGH PEAKS", "NORTH HILLS", "DEEP FOREST", "WEST WOODS", "HOME", "EAST HILLS", "RIVER DELTA", "SOUTH MARSH", "IRON PEAKS"};
+const uint8_t MAP_THEME[9] = {TH_MOUNTAIN, TH_HILLS, TH_FOREST, TH_FOREST, TH_HOME, TH_HILLS, TH_RIVER, TH_RIVER, TH_MOUNTAIN};
+uint32_t worldSeed = 1;
+uint8_t view = HOME_MAP;            // the map on screen
+uint8_t wildTerrain[9][CELLS];
+bool worldOpen = false, worldHold = false;  // the world view, and whether holding M opened it
+int worldSel = HOME_MAP;      // backlight off from the town center; the game keeps running
 unsigned long lastInput = 0;
 
 const uint32_t MAX_CATCHUP = 1440;  // ticks played for time away (24 h at 1 a minute)
@@ -201,7 +214,7 @@ Report report;
 
 // The saved game.
 const uint32_t SAVE_MAGIC = 0x454D5031;  // "EMP1"
-const uint16_t SAVE_VERSION = 2;
+const uint16_t SAVE_VERSION = 3;
 struct SaveData {
   uint32_t magic;
   uint16_t version, cells;
@@ -216,6 +229,8 @@ struct SaveData {
   uint32_t eventCount;
   Plot plots[CELLS];
   Event events[MAX_EVENTS];
+  uint32_t worldSeed;  // added in 0.9.0
+  uint8_t view;
 };
 SaveData saveData;
 uint32_t loadedSavedAt = 0;
@@ -285,8 +300,16 @@ void drawNumber(long value, int ox, int oy) {
 }
 
 void drawStatusBar() {
-  if (quiet || crawlOpen || gameOver) return;
+  if (quiet || crawlOpen || gameOver || worldOpen) return;
   gfx->fillRect(0, 0, 240, 7 * PX, BG);
+  if (view != HOME_MAP) {  // on a wild map: its name
+    gfx->setTextSize(2);
+    gfx->setTextColor(INK);
+    gfx->setCursor(12, 3);
+    gfx->print(MAP_NAMES[view]);
+    blit(I_SPEED[curSpeed], 5, 73, 1, curSpeed < speedChoice ? DIM_INK : INK);
+    return;
+  }
   blit(I_FOOD, 5, 2, 1);       drawNumber(food / 100, 8, 1);
   blit(I_MATERIALS, 5, 21, 1); drawNumber(materials / 100, 27, 1);
   blit(I_KNOWLEDGE, 5, 40, 1); drawNumber(knowledge / 100, 46, 1);
@@ -296,7 +319,7 @@ void drawStatusBar() {
 }
 
 void showMessage(const char *text, unsigned long ms = 1500, uint16_t color = INK) {
-  if (quiet || crawlOpen || gameOver) return;
+  if (quiet || crawlOpen || gameOver || worldOpen) return;
   gfx->fillRect(0, 0, 240, 7 * PX, BG);
   gfx->setTextSize(2);
   gfx->setTextColor(color);
@@ -334,10 +357,16 @@ bool needsWorker(int kind) {
 }
 
 void drawPlot(int index) {
-  if (menuOpen || quiet || crawlOpen || gameOver) return;  // something covers the map
+  if (menuOpen || quiet || crawlOpen || gameOver || worldOpen) return;  // something covers the map
   Plot &p = plots[index];
   int ox = GRID_X + (index % GRID_N) * PITCH;
   int oy = GRID_Y + (index / GRID_N) * PITCH;
+  if (view != HOME_MAP) {  // a wild map: terrain only, for now
+    gfx->fillRect(ox * PX, oy * PX, PLOT * PX, PLOT * PX, BG);
+    blit(terrainSprite(wildTerrain[view][index]), 12, ox, oy);
+    if (index == selected) blit(S_BRACKET, 12, ox, oy, SEL);
+    return;
+  }
   gfx->fillRect(ox * PX, oy * PX, PLOT * PX, PLOT * PX, BG);
   if (p.building == B_NONE) {
     blit(terrainSprite(p.terrain), 12, ox, oy);
@@ -417,9 +446,73 @@ void drawEnd() {
   centerText("M: NEW GAME", 214, INK);
 }
 
+// ---------- World ----------
+void makeWorld() {
+  uint32_t r = worldSeed;
+  for (int m = 0; m < 9; m++) {
+    for (int k = 0; k < CELLS; k++) {
+      r = r * 1103515245 + 12345;
+      float x = (r >> 8) / 16777216.0f;
+      uint8_t t = T_GRASS;
+      switch (MAP_THEME[m]) {
+        case TH_FOREST: t = x < .6f ? T_FOREST : x < .9f ? T_GRASS : T_HILLS; break;
+        case TH_HILLS: t = x < .5f ? T_HILLS : x < .8f ? T_GRASS : T_MOUNTAIN; break;
+        case TH_MOUNTAIN: t = x < .5f ? T_MOUNTAIN : x < .8f ? T_HILLS : T_GRASS; break;
+        case TH_RIVER: t = (k % GRID_N == 2 || (k / GRID_N == 2 && x < .5f)) ? T_RIVER : x < .75f ? T_GRASS : T_FOREST; break;
+      }
+      wildTerrain[m][k] = t;
+    }
+  }
+}
+
+// A sprite at 1 screen pixel per art pixel, for the world view.
+void miniBlit(const char *const rows[], int sx, int sy, uint16_t color) {
+  for (int y = 0; y < 12; y++) {
+    const char *row = rows[y];
+    int x = 0;
+    while (x < 12) {
+      if (row[x] == '#') {
+        int w = 0;
+        while (x + w < 12 && row[x + w] == '#') w++;
+        gfx->fillRect(sx + x, sy + y, w, 1, color);
+        x += w;
+      } else {
+        x++;
+      }
+    }
+  }
+}
+
+void drawWorld() {
+  gfx->fillScreen(BG);
+  gfx->setTextSize(2);
+  gfx->setTextColor(INK);
+  gfx->setCursor(12, 3);
+  gfx->print(MAP_NAMES[worldSel]);
+  for (int m = 0; m < 9; m++) {
+    int x = 6 + (m % 3) * 78, y = 24 + (m / 3) * 72;
+    for (int k = 0; k < CELLS; k++) {
+      int sx = x + 6 + (k % GRID_N) * 12, sy = y + 4 + (k / GRID_N) * 12;
+      if (m == HOME_MAP) {
+        Plot &p = plots[k];
+        miniBlit(p.building == B_NONE ? terrainSprite(p.terrain) : !p.built ? S_SCAFFOLD : buildingSprite(p.building), sx, sy, INK);
+      } else {
+        miniBlit(terrainSprite(wildTerrain[m][k]), sx, sy, DIM_INK);
+      }
+    }
+    uint16_t frame = m == worldSel ? SEL : m == view ? INK : FRAME_INK;
+    gfx->drawRect(x + 1, y + 1, 70, 66, frame);
+    if (m == worldSel) gfx->drawRect(x + 2, y + 2, 68, 64, frame);
+  }
+}
+
 void drawEverything() {
   if (gameOver) {
     drawEnd();
+    return;
+  }
+  if (worldOpen) {
+    drawWorld();
     return;
   }
   gfx->fillScreen(BG);
@@ -514,6 +607,10 @@ void newGame() {
   ageProgress = 0;
   gameOver = newBest = false;
   selected = TOWN_PLOT;
+  view = HOME_MAP;
+  worldOpen = false;
+  worldSeed = esp_random();
+  makeWorld();
   eventCount = 0;
   addEvent(EV_NEWGAME);
 }
@@ -760,6 +857,10 @@ void addMenuItem(int act, int arg = 0) {
 }
 
 void openMenuOrInfo() {
+  if (view != HOME_MAP) {
+    showMessage("WILDS: NOT YOURS", 1800, BAD_INK);
+    return;
+  }
   Plot &p = plots[selected];
   char text[24];
   if (p.building != B_NONE && p.building != B_TOWN) {
@@ -1194,6 +1295,8 @@ void saveGame() {
   d.eventCount = eventCount;
   memcpy(d.plots, plots, sizeof(plots));
   memcpy(d.events, events, sizeof(events));
+  d.worldSeed = worldSeed;
+  d.view = view;
   prefs.putBytes("game", &d, sizeof(d));
 }
 
@@ -1203,9 +1306,20 @@ void saveBest() {
 
 bool loadGame() {
   SaveData &d = saveData;
-  if (prefs.getBytesLength("game") != sizeof(d)) return false;
-  prefs.getBytes("game", &d, sizeof(d));
-  if (d.magic != SAVE_MAGIC || d.version != SAVE_VERSION || d.cells != CELLS) return false;
+  // A 0.8 save (version 2) is the same without the world at the end: it gets a new world.
+  size_t len = prefs.getBytesLength("game");
+  size_t oldLen = offsetof(SaveData, worldSeed);
+  if (len != sizeof(d) && len != oldLen) return false;
+  prefs.getBytes("game", &d, len);
+  if (d.magic != SAVE_MAGIC || d.cells != CELLS) return false;
+  if (!(d.version == SAVE_VERSION && len == sizeof(d)) && !(d.version == 2 && len == oldLen)) return false;
+  if (d.version == 2) {
+    d.worldSeed = esp_random();
+    d.view = HOME_MAP;
+  }
+  worldSeed = d.worldSeed;
+  view = d.view < 9 ? d.view : HOME_MAP;
+  makeWorld();
   loadedSavedAt = d.savedAt;
   tickCount = d.tick;
   food = d.food;
@@ -1551,7 +1665,8 @@ int plotAt(int tx, int ty) {
 
 // Where the current touch started and last was.
 int touchStartX = 0, touchStartY = 0, touchLastY = 0;
-bool touchMoved = false, swipeDone = false, touchSwallowed = false;
+unsigned long touchStartMs = 0;
+bool touchMoved = false, swipeDone = false, longDone = false, touchSwallowed = false;
 
 void setBrightness(bool dim) {
   dimmed = dim;
@@ -1595,6 +1710,46 @@ void cycleSpeed() {
   saveGame();
 }
 
+// ---------- Moving between maps ----------
+void setView(int m) {
+  view = m;
+  menuOpen = false;
+  drawEverything();
+  showMessage(MAP_NAMES[m]);
+  saveGame();
+}
+
+// One map over. Returns false at the edge of the world.
+bool goMap(int dc, int dr) {
+  int c = view % 3 + dc, r = view / 3 + dr;
+  if (c < 0 || c > 2 || r < 0 || r > 2) {
+    showMessage("EDGE OF THE WORLD", 1500, BAD_INK);
+    return false;
+  }
+  setView(r * 3 + c);
+  return true;
+}
+
+void openWorld(bool hold) {
+  if (crawlOpen || menuOpen || gameOver || worldOpen) return;
+  messageUntil = 0;
+  worldOpen = true;
+  worldHold = hold;
+  worldSel = view;
+  drawWorld();
+}
+
+void closeWorld(bool go) {
+  if (!worldOpen) return;
+  worldOpen = false;
+  if (go && worldSel != view) setView(worldSel);
+  else drawEverything();
+}
+
+// The middle button: a short press acts when it's let go; holding it opens the world view.
+unsigned long mDownAt = 0;
+bool mHoldFired = false;
+
 void loop() {
   if (setupMode) dns.processNextRequest();
   server.handleClient();
@@ -1611,31 +1766,65 @@ void loop() {
   if (newTouch) {
     touchStartX = tx;
     touchStartY = touchLastY = ty;
-    touchMoved = swipeDone = touchSwallowed = false;
+    touchStartMs = millis();
+    touchMoved = swipeDone = longDone = touchSwallowed = false;
   }
   int dragY = 0;
   if (touching && !newTouch) {
-    if (abs(ty - touchStartY) > 8) touchMoved = true;
+    if (abs(ty - touchStartY) > 8 || abs(tx - touchStartX) > 8) touchMoved = true;
     dragY = ty - touchLastY;
     touchLastY = ty;
   }
   bool left = pressed(buttons[0]);
-  bool middle = pressed(buttons[1]);
   bool right = pressed(buttons[2]);
 
-  // Any input wakes a dimmed screen; that first touch or press does nothing else.
-  if (left || middle || right || newTouch) {
+  // Middle button: down, short press (on release), hold, and let go after a hold.
+  bool mDownEdge = false, middle = false, mHoldStart = false, mHoldEnd = false;
+  {
+    Button &b = buttons[1];
+    bool down = digitalRead(b.pin) == LOW;
+    if (down != b.wasDown && millis() - b.changedAt > 30) {
+      b.wasDown = down;
+      b.changedAt = millis();
+      if (down) {
+        mDownEdge = true;
+        mDownAt = millis();
+        mHoldFired = false;
+      } else if (mHoldFired) {
+        mHoldEnd = true;
+      } else {
+        middle = true;
+      }
+    }
+    if (b.wasDown && !mHoldFired && millis() - mDownAt >= 450) {
+      mHoldFired = true;
+      mHoldStart = true;
+    }
+  }
+
+  // Any input wakes a dimmed or switched-off screen; that first touch or press does nothing else.
+  static bool mSwallowed = false;
+  if (left || right || mDownEdge || newTouch) {
     if (wake()) {
-      left = middle = right = false;
+      left = right = false;
+      if (mDownEdge) mSwallowed = true;
       if (newTouch) touchSwallowed = true;
       newTouch = false;
+    } else if (mDownEdge) {
+      mSwallowed = false;
     }
+  }
+  if (mSwallowed) {
+    middle = mHoldStart = mHoldEnd = false;
+    if (!buttons[1].wasDown) mSwallowed = false;
   }
   if (touchSwallowed) {
     newTouch = false;
     released = false;
     touchMoved = true;
   }
+  // A tap: the finger lifted without moving. It acts where it first touched.
+  bool tapNow = released && !touchMoved && !swipeDone && !longDone;
   if (!setupScreen) governor();
 
   // While the Wi-Fi setup instructions are showing, any button or tap
@@ -1662,7 +1851,7 @@ void loop() {
       crPaused = true;
       crawlScroll(-dragY * 0.6f);  // drag up to move the text on
     }
-    if (released && !touchMoved) {
+    if (tapNow) {
       crPaused = !crPaused;
       crDirty = true;
     }
@@ -1686,48 +1875,86 @@ void loop() {
     return;
   }
 
-  // Swipe down from the top edge: open the chronicle.
-  if (!menuOpen && touching && !swipeDone && touchStartY < GRID_Y * PX && ty - touchStartY > 40) {
-    swipeDone = true;
-    openCrawl(1);
-    return;
-  }
-
   // The end screen: M, or a tap at the bottom, starts a new game.
   if (gameOver) {
-    if (middle || (newTouch && ty >= 200)) startOver();
+    if (middle || (tapNow && touchStartY >= 200)) startOver();
     delay(10);
     return;
   }
 
-  // Tap the speed icon, top right, to change speed.
-  if (!menuOpen && released && !touchMoved && touchStartY < GRID_Y * PX && touchStartX >= 200) cycleSpeed();
-
-  if (menuOpen) {
+  // The world view: L / R pick a map, M or letting go of a held M jumps there, a tap picks one.
+  if (worldOpen) {
+    if (left) { worldSel = (worldSel + 8) % 9; drawWorld(); }
+    if (right) { worldSel = (worldSel + 1) % 9; drawWorld(); }
+    if (middle || (mHoldEnd && worldHold)) closeWorld(true);
+    else if (tapNow) {
+      int c = (touchStartX - 6) / 78, r = (touchStartY - 24) / 72;
+      if (touchStartX >= 6 && touchStartY >= 24 && c < 3 && r < 3) {
+        worldSel = r * 3 + c;
+        closeWorld(true);
+      } else {
+        closeWorld(false);
+      }
+    }
+  } else if (menuOpen) {
     if (left) { menuIndex = (menuIndex + menuCount - 1) % menuCount; drawMenu(); }
     if (right) { menuIndex = (menuIndex + 1) % menuCount; drawMenu(); }
     if (middle) confirmMenu();
-    if (newTouch) {
+    else if (tapNow) {
       int rowTop = menuTop() + 28;
-      if (tx >= MENU_X && tx < MENU_X + MENU_W && ty >= rowTop && ty < rowTop + menuCount * MENU_ROW) {
-        menuIndex = (ty - rowTop) / MENU_ROW;
+      if (touchStartX >= MENU_X && touchStartX < MENU_X + MENU_W && touchStartY >= rowTop && touchStartY < rowTop + menuCount * MENU_ROW) {
+        menuIndex = (touchStartY - rowTop) / MENU_ROW;
         confirmMenu();
       } else {
         closeMenu();
       }
     }
   } else {
-    if (left) selectPlot((selected + CELLS - 1) % CELLS);
-    if (right) selectPlot((selected + 1) % CELLS);
+    // Holding M, or pressing and holding the top row: the world view.
+    if (mHoldStart) openWorld(true);
+    else if (touching && !touchMoved && !longDone && touchStartY < GRID_Y * PX && millis() - touchStartMs > 500) {
+      longDone = true;
+      openWorld(false);
+    }
+    // Swipe down from the top row: the chronicle.
+    else if (touching && !swipeDone && touchStartY < GRID_Y * PX && ty - touchStartY > 40) {
+      swipeDone = true;
+      openCrawl(1);
+      return;
+    }
+    // Swipe across the grid: the next map slides in, as if you dragged the world.
+    else if (touching && !swipeDone && touchStartY >= GRID_Y * PX && (abs(tx - touchStartX) > 40 || abs(ty - touchStartY) > 40)) {
+      swipeDone = true;
+      int dx = tx - touchStartX, dy = ty - touchStartY;
+      if (abs(dx) > abs(dy)) goMap(dx < 0 ? 1 : -1, 0);
+      else goMap(0, dy < 0 ? 1 : -1);
+    }
+    // L from the first plot goes to the map to the west, R from the last goes east.
+    if (left) {
+      if (selected == 0 && view % 3 > 0) { selected = GRID_N - 1; goMap(-1, 0); }
+      else selectPlot((selected + CELLS - 1) % CELLS);
+    }
+    if (right) {
+      if (selected == CELLS - 1 && view % 3 < 2) { selected = CELLS - GRID_N; goMap(1, 0); }
+      else selectPlot((selected + 1) % CELLS);
+    }
     if (middle) openMenuOrInfo();
-    if (newTouch) {
-      int index = plotAt(tx, ty);
-      if (index == selected) {
-        openMenuOrInfo();
-      } else if (index >= 0) {
-        selectPlot(index);
-        Plot &p = plots[index];
-        showMessage(p.building == B_NONE ? TERRAIN_NAMES[p.terrain] : BUILDING_NAMES[p.building]);
+    if (tapNow) {
+      if (touchStartY < GRID_Y * PX) {
+        if (touchStartX >= 200) cycleSpeed();  // the speed icon
+      } else {
+        int index = plotAt(touchStartX, touchStartY);
+        if (index == selected) {
+          openMenuOrInfo();
+        } else if (index >= 0) {
+          selectPlot(index);
+          if (view == HOME_MAP) {
+            Plot &p = plots[index];
+            showMessage(p.building == B_NONE ? TERRAIN_NAMES[p.terrain] : BUILDING_NAMES[p.building]);
+          } else {
+            showMessage(TERRAIN_NAMES[wildTerrain[view][index]]);
+          }
+        }
       }
     }
   }
