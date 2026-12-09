@@ -43,7 +43,7 @@ button,input{font:inherit;color:inherit}
 .btns button:active,.btns button.on{transform:translateY(2px);box-shadow:0 1px 0 #aaa597}
 .hint{margin:0;color:var(--mute);font-size:13px;text-align:center}
 </style>
-<header class="top"><h1>Empyr simulator</h1><p>Simulator <span id="ver">0.10.0</span> · the board runs 0.6.0</p></header>
+<header class="top"><h1>Empyr simulator</h1><p>Simulator <span id="ver">0.11.0</span> · the board runs 0.6.0</p></header>
 <main class="wrap">
 <section>
 <div class="dev">
@@ -166,6 +166,14 @@ cave:["....#####...", "...#.....#..", "..#.#####.#.", ".#.#.....#.#", "#.#......
 camp:["............", ".....#......", "....#.#.....", "...#...#....", "..#..#..#...", ".#..###..#..", "#...###...#.", "###########.", "............", "........#...", ".......###..", "......#####."],
 nest:["#..#....#..#", "#..#.#..#.#.", ".#.#.#.#..#.", ".#.#.#.#.#..", "..##.###.#..", "..########..", ".##########.", "############", "............", "............", "............", "............"],
 farmBroken:["............", "#.#...#.#...", "###.##..###.", "............", ".#...#.#..#.", "##.###..####", "............", "#.#.....#.#.", "###.##.##.#.", "............", ".#.#...#...#", "##..###.##.#"],
+fighter:["............", "....###.....", "....###.....", "....##......", "...####...#.", "..#.###..#..", "....####....", "....###.....", "...##.##....", "...#...#....", "..##...##...", "............"],
+barracks:["#..........#", ".#........#.", "..#......#..", "...######...", "..#......#..", ".##########.", ".#.##..##.#.", ".#........#.", ".#..####..#.", ".#..#..#..#.", "############", "............"],
+arc:["..####......", "......##....", "........#...", ".........#..", ".........#..", "..........#.", "..........#.", ".........#..", ".........#..", "........#...", "......##....", "..####......"],
+arcDot:["......#.#...", ".....#......", "............", "............", "..#.........", ".#..........", "............", "............", "..#.........", "...#........", "....#.......", ".......#.#.."],
+fireO:["..###...", ".#####..", "#######.", "#######.", ".#####..", "..###..."],
+fireI:["........", "..##....", ".####...", ".####...", "..##....", "........"],
+knife:["##########..", ".#######...."],
+rock:[".##.", "####", "####", ".##."],
 idle:["............","........###.",".........#..","........###.","............","............","............","............","............","............","............","............"]};
 const I = {food:["..#..",".###.","..#..",".###.","..#.."],mat:["#####","#.#.#","#####",".#.#.","#####"],know:["##.##","#.#.#","#.#.#","#.#.#","##.##"],ppl:["..#..",".###.","..#..",".#.#.",".#.#."]};
 const DIG = ["### #.# #.# #.# ###",".#. ##. .#. .#. ###","### ..# ### #.. ###","### ..# .## ..# ###","#.# #.# ### ..# ..#","### #.. ### ..# ###","### #.. ### #.# ###","### ..# ..# .#. .#.","### #.# ### #.# ###","### #.# ### ..# ###"].map(s=>s.split(' '));
@@ -175,9 +183,10 @@ const F = {A:".###. #...# #...# ##### #...# #...# #...#",B:"####. #...# #...# ##
 "!":"..#.. ..#.. ..#.. ..#.. ..#.. ..... ..#..","-":"..... ..... ..... ##### ..... ..... .....","+":"..... ..#.. ..#.. ##### ..#.. ..#.. .....","%":"##... ##..# ...#. ..#.. .#... #..## ...##","/":"..... ....# ...#. ..#.. .#... #.... .....",":":"..... .##.. .##.. ..... .##.. .##.. .....","'":".##.. ..#.. .#... ..... ..... ..... .....",".":"..... ..... ..... ..... ..... .##.. .##.."};
 
 // ---------- Rules ----------
-const DEF = {raidGrace:120,raidRate:0.002,raidTicks:20,lairStart:10,lairGrow:40,lairMax:60,eatRate:0.5,stealRate:0.3,repairTicks:6,age1:50,age2:120,age3:220,ageTime:20,ageBonus:25,roomPerAge:1,costMine:15,costWorkshop:30,costUniversity:45,timeMine:10,timeWorkshop:14,timeUniversity:20,mine:0.3,university:0.5,workshopBoost:50,gameLength:1440,idleSec:60,watchSec:6,engagedSec:0.5,slowAfter:2,idleAfter:10,startFood:20,startMat:20,startPeople:3,costHouse:15,costFarm:10,costLumber:8,costLibrary:25,timeHouse:12,timeFarm:8,timeLumber:8,timeLibrary:16,farm:0.5,riverFarm:0.8,camp:0.2,library:0.2,townFood:0.1,townMat:0.05,townKnow:0.05,eat:0.1,foodToGrow:20,personCost:10,ticksToGrow:15,ticksToStarve:20,baseHousing:5,perHouse:4};
-const FW = {raidGrace:"ticks before the first raid",raidRate:"raid chance per tick per 10 lair strength",raidTicks:"ticks a raid lasts",lairStart:"lair starting strength",lairGrow:"ticks per +1 lair strength",lairMax:"lair strongest",eatRate:"food eaten per raid tick",stealRate:"materials stolen per raid tick",repairTicks:"ticks to repair a trampled building",age1:"knowledge for Bronze age",age2:"knowledge for Iron age",age3:"knowledge for Medieval age",ageTime:"ticks to change age",ageBonus:"% more output per age",roomPerAge:"extra room per house per age",costMine:"BUILD_COST mine",costWorkshop:"BUILD_COST workshop",costUniversity:"BUILD_COST university",timeMine:"BUILD_TICKS mine",timeWorkshop:"BUILD_TICKS workshop",timeUniversity:"BUILD_TICKS university",mine:"MATERIALS_PER_MINE",university:"KNOWLEDGE_PER_UNIVERSITY",workshopBoost:"% faster building per workshop",gameLength:"GAME_LENGTH (ticks)",idleSec:"IDLE seconds per tick",watchSec:"WATCHING seconds per tick",engagedSec:"ENGAGED seconds per tick",slowAfter:"minutes before Engaged slows to Watching",idleAfter:"further minutes before Idle and dim",startFood:"start food",startMat:"start materials",startPeople:"start people",costHouse:"BUILD_COST house",costFarm:"BUILD_COST farm",costLumber:"BUILD_COST lumber camp",costLibrary:"BUILD_COST library",timeHouse:"BUILD_TICKS house",timeFarm:"BUILD_TICKS farm",timeLumber:"BUILD_TICKS lumber camp",timeLibrary:"BUILD_TICKS library",farm:"FOOD_PER_FARM",riverFarm:"FOOD_PER_RIVER_FARM",camp:"MATERIALS_PER_CAMP",library:"KNOWLEDGE_PER_LIBRARY",townFood:"TOWN_FOOD",townMat:"TOWN_MATERIALS",townKnow:"TOWN_KNOWLEDGE",eat:"FOOD_EATEN_PER_PERSON",foodToGrow:"FOOD_TO_GROW",personCost:"FOOD_COST_OF_PERSON",ticksToGrow:"TICKS_TO_GROW",ticksToStarve:"TICKS_TO_STARVE",baseHousing:"BASE_HOUSING",perHouse:"HOUSING_PER_HOUSE"};
-const GROUPS = [["Wilds and raids",[["raidGrace","No raids before tick"],["raidRate","Raid chance per tick (per 10 strength)"],["raidTicks","Ticks a raid lasts"],["lairStart","Lair starting strength"],["lairGrow","Ticks per +1 strength"],["lairMax","Lair strongest"],["eatRate","Food eaten per raid tick"],["stealRate","Materials stolen per raid tick"],["repairTicks","Ticks to repair"]]],
+const DEF = {costBarracks:20,timeBarracks:12,trainFood:5,trainTicks:8,barracksRoom:4,raidGrace:120,raidRate:0.002,raidTicks:20,lairStart:10,lairGrow:40,lairMax:60,eatRate:0.5,stealRate:0.3,repairTicks:6,age1:50,age2:120,age3:220,ageTime:20,ageBonus:25,roomPerAge:1,costMine:15,costWorkshop:30,costUniversity:45,timeMine:10,timeWorkshop:14,timeUniversity:20,mine:0.3,university:0.5,workshopBoost:50,gameLength:1440,idleSec:60,watchSec:6,engagedSec:0.5,slowAfter:2,idleAfter:10,startFood:20,startMat:20,startPeople:3,costHouse:15,costFarm:10,costLumber:8,costLibrary:25,timeHouse:12,timeFarm:8,timeLumber:8,timeLibrary:16,farm:0.5,riverFarm:0.8,camp:0.2,library:0.2,townFood:0.1,townMat:0.05,townKnow:0.05,eat:0.1,foodToGrow:20,personCost:10,ticksToGrow:15,ticksToStarve:20,baseHousing:5,perHouse:4};
+const FW = {costBarracks:"BUILD_COST barracks",timeBarracks:"BUILD_TICKS barracks",trainFood:"food to train a soldier",trainTicks:"ticks to train a soldier",barracksRoom:"soldiers per barracks",raidGrace:"ticks before the first raid",raidRate:"raid chance per tick per 10 lair strength",raidTicks:"ticks a raid lasts",lairStart:"lair starting strength",lairGrow:"ticks per +1 lair strength",lairMax:"lair strongest",eatRate:"food eaten per raid tick",stealRate:"materials stolen per raid tick",repairTicks:"ticks to repair a trampled building",age1:"knowledge for Bronze age",age2:"knowledge for Iron age",age3:"knowledge for Medieval age",ageTime:"ticks to change age",ageBonus:"% more output per age",roomPerAge:"extra room per house per age",costMine:"BUILD_COST mine",costWorkshop:"BUILD_COST workshop",costUniversity:"BUILD_COST university",timeMine:"BUILD_TICKS mine",timeWorkshop:"BUILD_TICKS workshop",timeUniversity:"BUILD_TICKS university",mine:"MATERIALS_PER_MINE",university:"KNOWLEDGE_PER_UNIVERSITY",workshopBoost:"% faster building per workshop",gameLength:"GAME_LENGTH (ticks)",idleSec:"IDLE seconds per tick",watchSec:"WATCHING seconds per tick",engagedSec:"ENGAGED seconds per tick",slowAfter:"minutes before Engaged slows to Watching",idleAfter:"further minutes before Idle and dim",startFood:"start food",startMat:"start materials",startPeople:"start people",costHouse:"BUILD_COST house",costFarm:"BUILD_COST farm",costLumber:"BUILD_COST lumber camp",costLibrary:"BUILD_COST library",timeHouse:"BUILD_TICKS house",timeFarm:"BUILD_TICKS farm",timeLumber:"BUILD_TICKS lumber camp",timeLibrary:"BUILD_TICKS library",farm:"FOOD_PER_FARM",riverFarm:"FOOD_PER_RIVER_FARM",camp:"MATERIALS_PER_CAMP",library:"KNOWLEDGE_PER_LIBRARY",townFood:"TOWN_FOOD",townMat:"TOWN_MATERIALS",townKnow:"TOWN_KNOWLEDGE",eat:"FOOD_EATEN_PER_PERSON",foodToGrow:"FOOD_TO_GROW",personCost:"FOOD_COST_OF_PERSON",ticksToGrow:"TICKS_TO_GROW",ticksToStarve:"TICKS_TO_STARVE",baseHousing:"BASE_HOUSING",perHouse:"HOUSING_PER_HOUSE"};
+const GROUPS = [["Soldiers",[["costBarracks","Barracks: materials"],["timeBarracks","Barracks: build ticks"],["trainFood","Train a soldier: food"],["trainTicks","Train a soldier: ticks"],["barracksRoom","Soldiers per barracks"]]],
+["Wilds and raids",[["raidGrace","No raids before tick"],["raidRate","Raid chance per tick (per 10 strength)"],["raidTicks","Ticks a raid lasts"],["lairStart","Lair starting strength"],["lairGrow","Ticks per +1 strength"],["lairMax","Lair strongest"],["eatRate","Food eaten per raid tick"],["stealRate","Materials stolen per raid tick"],["repairTicks","Ticks to repair"]]],
 ["Pace",[["gameLength","Game length (ticks)"],["idleSec","Idle: seconds per tick"],["watchSec","Watching: seconds per tick"],["engagedSec","Engaged: seconds per tick"],["slowAfter","Slow to Watching after (min)"],["idleAfter","Then Idle after (min)"]]],
 ["Ages",[["age1","Bronze: knowledge"],["age2","Iron: knowledge"],["age3","Medieval: knowledge"],["ageTime","Ticks to change age"],["ageBonus","% more output per age"],["roomPerAge","Extra room per house per age"],["workshopBoost","% faster building per workshop"]]],
 ["Start",[["startFood","Food"],["startMat","Materials"],["startPeople","People"]]],
@@ -191,17 +200,17 @@ try { const s = JSON.parse(localStorage.getItem('empyr-sim-tune-v1') || 'null');
 const h = v => Math.round(v * 100);
 
 const GRASS=0,RIVER=1,FOREST=2,HILLS=3,MOUNTAIN=4;
-const NONE=0,TOWN=1,HOUSE=2,FARM=3,LUMBER=4,LIBRARY=5,MINE=6,WORKSHOP=7,UNIVERSITY=8;
+const NONE=0,TOWN=1,HOUSE=2,FARM=3,LUMBER=4,LIBRARY=5,MINE=6,WORKSHOP=7,UNIVERSITY=8,BARRACKS=9;
 const AGE_NAMES = ["STONE","BRONZE","IRON","MEDIEVAL"];
-const AGE_UNLOCK = [0,0,0,0,0,0,1,2,3];  // the age each building needs
+const AGE_UNLOCK = [0,0,0,0,0,0,1,2,3,0];  // the age each building needs
 const ageCost = a => [0,T.age1,T.age2,T.age3][a];
 const ageMult = () => 1 + G.age * T.ageBonus / 100;
 const TNAME = ["GRASSLAND","RIVER","FOREST","HILLS","MOUNTAIN"], TSPR = ["grass","river","forest","hills","mountain"];
-const BNAME = ["","TOWN CENTER","HOUSE","FARM","LUMBER CAMP","LIBRARY","MINE","WORKSHOP","UNIVERSITY"], BSHORT = ["","TOWN","HOUSE","FARM","CAMP","LIBRARY","MINE","WORKSHOP","UNIVERSITY"], BSPR = ["","town","house","farm","lumber","library","mine","workshop","university"];
+const BNAME = ["","TOWN CENTER","HOUSE","FARM","LUMBER CAMP","LIBRARY","MINE","WORKSHOP","UNIVERSITY","BARRACKS"], BSHORT = ["","TOWN","HOUSE","FARM","CAMP","LIBRARY","MINE","WORKSHOP","UNIVERSITY","BARRACKS"], BSPR = ["","town","house","farm","lumber","library","mine","workshop","university","barracks"];
 const sprite = k => (k === TOWN || k === HOUSE) && G.age > 0 ? BSPR[k] + G.age : BSPR[k];
 const PRODUCER = k => k === FARM || k === LUMBER || k === LIBRARY || k === MINE || k === WORKSHOP || k === UNIVERSITY;
-const cost = k => [0,0,T.costHouse,T.costFarm,T.costLumber,T.costLibrary,T.costMine,T.costWorkshop,T.costUniversity][k];
-const btime = k => Math.max(1, [0,0,T.timeHouse,T.timeFarm,T.timeLumber,T.timeLibrary,T.timeMine,T.timeWorkshop,T.timeUniversity][k]);
+const cost = k => [0,0,T.costHouse,T.costFarm,T.costLumber,T.costLibrary,T.costMine,T.costWorkshop,T.costUniversity,T.costBarracks][k];
+const btime = k => Math.max(1, [0,0,T.timeHouse,T.timeFarm,T.timeLumber,T.timeLibrary,T.timeMine,T.timeWorkshop,T.timeUniversity,T.timeBarracks][k]);
 const N = 5, CELLS = 25, GX = 4, GY = 8, PITCH = 15, PX = 3, TOWNP = 12;
 const MAP = [[FOREST,FOREST,GRASS,HILLS,MOUNTAIN],[FOREST,GRASS,GRASS,GRASS,HILLS],[GRASS,GRASS,GRASS,GRASS,GRASS],[RIVER,GRASS,GRASS,GRASS,FOREST],[RIVER,RIVER,GRASS,FOREST,FOREST]];
 
@@ -236,6 +245,19 @@ const CREATURES = {
   bandit: {name: "BANDITS",      lair: "BANDIT CAMP", lairSpr: "camp", age: 1, fx: "steal",   anim: "flames"},
   troll:  {name: "TROLLS",       lair: "TROLL CAVE",  lairSpr: "cave", age: 2, fx: "smash",   anim: "sparks"},
   dragon: {name: "THE DRAGON",   lair: "DRAGON CAVE", lairSpr: "cave", age: 3, fx: "smash",   anim: "flames"}};
+// Battle stats. mul scales strength into health and damage; every = seconds between attacks.
+const KIND = {
+  wolf:   {one: "WOLF",        mul: 1,   atk: "slash", every: 1.6, speed: 50, face: 1},
+  boar:   {one: "BOAR",        mul: 1.2, atk: "slash", every: 2.0, speed: 60, face: -1},
+  beast:  {one: "MARSH BEAST", mul: 1.3, atk: "slash", every: 2.2, speed: 30, face: 1},
+  bandit: {one: "BANDIT",      mul: 1.5, atk: "knife", every: 2.0, speed: 45, face: 1},
+  troll:  {one: "TROLL",       mul: 2.5, atk: "rock",  every: 2.6, speed: 25, face: 1},
+  dragon: {one: "DRAGON",      mul: 5,   atk: "fire",  every: 1.8, speed: 20, face: 1}};
+const AGE_POWER = [1, 1.5, 2.5, 4];
+const soldierHp = () => 10 + 5 * G.age;
+const soldierDmg = xp => 2 * AGE_POWER[G.age] * (1 + 0.1 * xp);
+const creHp = (c, str) => Math.round(2 * str * KIND[c].mul);
+const creDmg = (c, str) => Math.round(2 + str * KIND[c].mul / 10);
 const MAP_CREATURE = ["troll", "bandit", "wolf", "boar", null, "bandit", "beast", "beast", "dragon"];
 function makeWilds() {
   return MAP_CREATURE.map((c, m) => {
@@ -252,9 +274,9 @@ function wildsTick() {
   G.wild.forEach((w, m) => {
     if (!w) return;
     if (!w.active && CREATURES[w.c].age <= G.age) { w.active = true; addEvent(EV.LAIR, m); }
-    if (!w.active) return;
+    if (!w.active || w.cleared) return;
     if (G.tick % Math.max(1, Math.round(T.lairGrow)) === 0) w.str = Math.min(Math.round(T.lairMax), w.str + 1);
-    while (w.mobs.length < mobCount(w)) { const n = near(w.lair); w.mobs.push(n[Math.floor(Math.random() * n.length)]); }
+    if (w.mobs.length < mobCount(w) && (w.mobs.length === 0 || G.tick % 20 === 0)) { const n = near(w.lair); w.mobs.push(n[Math.floor(Math.random() * n.length)]); }
     w.mobs = w.mobs.map(k => { if (Math.random() < 0.3) { const n = near(k); return n[Math.floor(Math.random() * n.length)]; } return k; });
     if (!G.raid && G.tick > T.raidGrace && Math.random() < T.raidRate * w.str / 10) startRaid(m);
   });
@@ -268,6 +290,7 @@ function startRaid(m) {
   const k = targets[Math.floor(Math.random() * targets.length)];
   G.raid = {m, c: w.c, plot: k, left: Math.round(T.raidTicks), lost: 0};
   addEvent(EV.RAID, G.plots[k].b, m);
+  if (quiet && G.soldiers.length) { autoBattle({type: "raid", m, c: w.c, str: w.str}); if (!G.raid) return; }
   if ((fx === "trample" || fx === "smash") && !G.plots[k].broken) { G.plots[k].broken = true; G.plots[k].fix = 0; addEvent(EV.BROKEN, G.plots[k].b); }
 }
 function raidTick() {
@@ -289,7 +312,7 @@ const mapName = i => i === HOME ? "HOME" : G.world[i].name;
 // What each plot of a map shows. Wild maps: terrain, the lair (if awake) and wandering creatures.
 function wildPlots(m) {
   const w = G.wild[m], out = G.world[m].t.map(t => ({t, b: NONE}));
-  if (w && w.active) {
+  if (w && w.active && !w.cleared) {
     out[w.lair].spr = CREATURES[w.c].lairSpr; out[w.lair].label = CREATURES[w.c].lair;
     w.mobs.forEach(k => { if (k !== w.lair) { out[k].spr = w.c; out[k].label = CREATURES[w.c].name; } });
   }
@@ -313,8 +336,8 @@ let G, sel, menu = null, msg = null, rate = {f:0,m:0,k:0}, quiet = false;
 const say = (text, ms = 1500, color = INK) => { if (!quiet && !cr.open) msg = {text, until: performance.now() + ms, color}; };
 
 // ---------- Events (same as the firmware) ----------
-const EV = {NEWGAME:0, AWAY:1, BUILT:2, GREW:3, STARVED:4, FOOD_OUT:5, FULL:6, KNOWLEDGE:7, END:8, AGE:9, SOLD:10, RAID:11, RAID_END:12, BROKEN:13, REPAIRED:14, LAIR:15};
-const mood = k => (k === EV.BUILT || k === EV.GREW || k === EV.KNOWLEDGE || k === EV.END || k === EV.AGE || k === EV.REPAIRED) ? 1 : (k === EV.STARVED || k === EV.FOOD_OUT || k === EV.FULL || k === EV.RAID || k === EV.BROKEN || k === EV.LAIR) ? -1 : 0;
+const EV = {NEWGAME:0, AWAY:1, BUILT:2, GREW:3, STARVED:4, FOOD_OUT:5, FULL:6, KNOWLEDGE:7, END:8, AGE:9, SOLD:10, RAID:11, RAID_END:12, BROKEN:13, REPAIRED:14, LAIR:15, TRAINED:16, WON:17, LOST:18, CLEARED:19};
+const mood = k => (k === EV.BUILT || k === EV.GREW || k === EV.KNOWLEDGE || k === EV.END || k === EV.AGE || k === EV.REPAIRED || k === EV.TRAINED || k === EV.WON || k === EV.CLEARED) ? 1 : (k === EV.STARVED || k === EV.FOOD_OUT || k === EV.FULL || k === EV.RAID || k === EV.BROKEN || k === EV.LAIR || k === EV.LOST) ? -1 : 0;
 const moodColor = m => m > 0 ? GOOD : m < 0 ? BAD : INK;
 function duration(m) {
   const d = Math.floor(m / 1440), h = Math.floor(m / 60) % 24, mi = m % 60, pl = (n, w) => n + ' ' + w + (n === 1 ? '' : 'S');
@@ -337,6 +360,10 @@ function eventText(e) {
     case EV.RAID_END: { const c = CREATURES[MAP_CREATURE[e.a]]; return c.name + " WENT BACK TO THE " + G.world[e.a].name + "." + (c.fx === "eat" ? " THEY ATE " + e.b + " FOOD." : c.fx === "steal" ? " THEY TOOK " + e.b + " MATERIALS." : ""); }
     case EV.BROKEN: return "THE " + BNAME[e.a] + " WAS WRECKED. A WORKER MUST REPAIR IT.";
     case EV.REPAIRED: return "THE " + BNAME[e.a] + " WAS REPAIRED.";
+    case EV.TRAINED: return "A SOLDIER FINISHED TRAINING.";
+    case EV.WON: return e.b === 0 ? "SOLDIERS DROVE THE " + CREATURES[MAP_CREATURE[e.a]].name.replace("THE ", "") + " BACK TO THE " + G.world[e.a].name + "." : "SOLDIERS SLEW A " + KIND[MAP_CREATURE[e.a]].one + " IN THE " + G.world[e.a].name + ".";
+    case EV.LOST: return e.b + (e.b === 1 ? " SOLDIER" : " SOLDIERS") + " FELL FIGHTING " + CREATURES[MAP_CREATURE[e.a]].name + ".";
+    case EV.CLEARED: return "THE " + G.world[e.a].name + " WAS CLEARED OF " + CREATURES[MAP_CREATURE[e.a]].name + ".";
     case EV.LAIR: { const c = CREATURES[MAP_CREATURE[e.a]]; return c.name === "THE DRAGON" ? "THE DRAGON WOKE IN THE " + G.world[e.a].name + "." : c.name + " MADE A " + c.lair.split(" ")[1] + " IN THE " + G.world[e.a].name + "."; }
   }
   return "";
@@ -354,6 +381,10 @@ function eventShort(e) {
     case EV.RAID: { const n = CREATURES[MAP_CREATURE[e.b]].name, l = n + " RAID " + BSHORT[e.a] + "!"; return l.length <= 18 ? l : n + " RAID!"; }
     case EV.BROKEN: return BSHORT[e.a] + " WRECKED!";
     case EV.REPAIRED: return BSHORT[e.a] + " REPAIRED";
+    case EV.TRAINED: return "SOLDIER READY";
+    case EV.WON: return "VICTORY!";
+    case EV.LOST: return "SOLDIERS FELL";
+    case EV.CLEARED: return "LAIR CLEARED!";
     case EV.LAIR: { const n = CREATURES[MAP_CREATURE[e.a]].name; return n === "THE DRAGON" ? "THE DRAGON WAKES!" : n + " APPEAR!"; }
   }
   return "";
@@ -371,7 +402,7 @@ const eventList = () => { const out = [], from = Math.max(0, G.eventCount - MAX_
 // ---------- Game ----------
 function newGame() {
   const keep = G && G.speed != null ? G.speed : 2;
-  G = {speed: keep, over: false, age: 0, advancing: null, view: HOME, world: makeWorld(Math.random() * 4294967296), plots: [], food: h(T.startFood), mat: h(T.startMat), know: 0, people: Math.round(T.startPeople), grow: 0, starve: 0, tick: 0, foodOut: false, fullWarned: false, knowM: 0, events: [], eventCount: 0, raid: null};
+  G = {speed: keep, over: false, age: 0, advancing: null, view: HOME, world: makeWorld(Math.random() * 4294967296), plots: [], food: h(T.startFood), mat: h(T.startMat), know: 0, people: Math.round(T.startPeople), grow: 0, starve: 0, tick: 0, foodOut: false, fullWarned: false, knowM: 0, events: [], eventCount: 0, raid: null, soldiers: []};
   for (let i = 0; i < CELLS; i++) G.plots.push({t: MAP[(i / N) | 0][i % N], b: NONE, prog: 0, built: false, worked: false});
   G.plots[TOWNP].b = TOWN; G.plots[TOWNP].built = true;
   G.wild = makeWilds();
@@ -411,6 +442,7 @@ function gameTick() {
     }
   }
   wildsTick();
+  for (const p of G.plots) if (p.train != null && ++p.train >= T.trainTicks) { p.train = null; G.soldiers.push(0); addEvent(EV.TRAINED); }
   for (const p of G.plots) {
     if (!p.worked) continue;
     if (p.broken) {
@@ -428,7 +460,7 @@ function gameTick() {
     if (p.b === LIBRARY) G.know += Math.round(h(T.library) * mult);
     if (p.b === UNIVERSITY) G.know += Math.round(h(T.university) * mult);
   }
-  G.food -= G.people * h(T.eat);
+  G.food -= (G.people + G.soldiers.length) * h(T.eat);  // soldiers eat too
   if (G.food <= 0) {
     G.food = 0; G.grow = 0;
     if (!G.foodOut) { G.foodOut = true; addEvent(EV.FOOD_OUT); }
@@ -455,7 +487,7 @@ function gameTick() {
 // ---------- End of the game ----------
 function score() {
   const b = G.plots.filter(p => p.built && p.b !== TOWN).length, know = Math.floor(G.know / 100), stores = Math.floor(G.food / 100) + Math.floor(G.mat / 100);
-  const s = {people: G.people * 10, b, bld: b * 5, know, storesRaw: stores, stores: Math.floor(stores / 10)};
+  const s = {people: (G.people + G.soldiers.length) * 10, b, bld: b * 5, know, storesRaw: stores, stores: Math.floor(stores / 10)};
   s.total = s.people + s.bld + s.know + s.stores;
   return s;
 }
@@ -469,16 +501,24 @@ function endGame() {
   menu = null;
   saveGame();
 }
-const canBuild = (k, t) => G.age < AGE_UNLOCK[k] ? false : k === FARM ? t === GRASS || t === RIVER : k === LUMBER ? t === FOREST : k === MINE ? t === HILLS : (k === HOUSE || k === LIBRARY || k === WORKSHOP || k === UNIVERSITY) ? t === GRASS : false;
+const canBuild = (k, t) => G.age < AGE_UNLOCK[k] ? false : k === FARM ? t === GRASS || t === RIVER : k === LUMBER ? t === FOREST : k === MINE ? t === HILLS : (k === HOUSE || k === LIBRARY || k === WORKSHOP || k === UNIVERSITY || k === BARRACKS) ? t === GRASS : false;
 // A menu is a title and a list of {label, cost, go}; the last is always CANCEL.
 function openMenuOrInfo() {
   if (G.view !== HOME) {
     const w = G.wild[G.view];
-    if (w && w.active && sel === w.lair) return say(CREATURES[w.c].lair + " STR " + w.str, 2500, BAD);
-    if (w && w.active && w.mobs.includes(sel)) return say(CREATURES[w.c].name, 1800, BAD);
+    if (w && w.active && !w.cleared && sel === w.lair) return battleMenu({type: 'lair', m: G.view, c: w.c, str: Math.round(w.str * 1.5)}, CREATURES[w.c].lair);
+    if (w && w.active && !w.cleared && w.mobs.includes(sel)) return battleMenu({type: 'mob', m: G.view, c: w.c, str: Math.max(3, Math.round(w.str / 2)), k: sel}, KIND[w.c].one);
+    if (w && w.cleared) return say("CLEARED. SETTLING SOON", 1800);
+
     return say("WILDS: NOT YOURS", 1800, BAD);
   }
   const p = G.plots[sel];
+  if (G.raid && sel === G.raid.plot) return battleMenu({type: 'raid', m: G.raid.m, c: G.raid.c, str: G.wild[G.raid.m].str}, CREATURES[G.raid.c].name);
+  if (p.b === BARRACKS && p.built) {
+    say("SOLDIERS " + G.soldiers.length + "/" + soldierRoom(), 2500);
+    menu = {title: "BARRACKS     FOOD", i: 0, items: [{label: "TRAIN", cost: Math.round(T.trainFood), go: () => train(sel)}, {label: "SELL", cost: "+" + sellValue(p.b), go: () => sell(sel)}, {label: "CANCEL"}]};
+    return;
+  }
   if (p.b !== NONE && p.b !== TOWN) {
     // Any building but the town center can be sold for 90% of its cost; CANCEL is picked first.
     if (!p.built) say("BUILDING " + Math.floor(p.prog * 100 / btime(p.b)) + "%", 2500);
@@ -500,7 +540,7 @@ function openMenuOrInfo() {
     menu = {title: "TOWN    KNOWLEDGE", i: 0, items};
     return;
   }
-  const ks = [FARM, LUMBER, MINE, HOUSE, LIBRARY, WORKSHOP, UNIVERSITY].filter(k => canBuild(k, p.t));
+  const ks = [FARM, LUMBER, MINE, HOUSE, LIBRARY, BARRACKS, WORKSHOP, UNIVERSITY].filter(k => canBuild(k, p.t));
   if (!ks.length) return say(p.t === HILLS ? "MINES NEED BRONZE" : "CAN'T BUILD HERE", 1500, BAD);
   menu = {title: "BUILD   MATERIALS", i: 0, items: [...ks.map(k => ({label: BNAME[k], cost: cost(k), go: () => build(k)})), {label: "CANCEL"}]};
 }
@@ -517,6 +557,28 @@ function sell(i) {
   p.b = NONE; p.built = false; p.prog = 0; p.worked = false; p.broken = false;
   say("SOLD +" + v + " MATERIALS", 2000, GOOD);
   saveGame();
+}
+// ---------- Soldiers ----------
+const soldierRoom = () => G.plots.filter(p => p.b === BARRACKS && p.built).length * Math.round(T.barracksRoom);
+const training = () => G.plots.filter(p => p.train != null).length;
+function train(i) {
+  const p = G.plots[i];
+  if (p.train != null) return say("ALREADY TRAINING", 1500, BAD);
+  if (G.soldiers.length + training() >= soldierRoom()) return say("BARRACKS FULL", 1500, BAD);
+  if (G.people <= 1) return say("NEED MORE PEOPLE", 1500, BAD);
+  if (G.food < h(T.trainFood)) return say("NEED " + Math.round(T.trainFood) + " FOOD", 2000, BAD);
+  G.food -= h(T.trainFood); G.people--; p.train = 0;
+  say("TRAINING...");
+  saveGame();
+}
+// SEND 1, SEND 2 ... one row per soldier you could send.
+function battleMenu(tgt, name) {
+  const n = G.soldiers.length;
+  const items = [];
+  if (!n) items.push({label: "NO SOLDIERS"});
+  for (let k = 1; k <= Math.min(n, 6); k++) items.push({label: "SEND " + k, go: () => startBattle(tgt, k)});
+  items.push({label: "CANCEL"});
+  menu = {title: (KIND[tgt.c].one + " STR " + tgt.str).slice(0, 17), i: 0, items};
 }
 function build(k) {
   if (G.mat < h(cost(k))) return say("NEED " + cost(k) + " MATERIALS", 2000, BAD);
@@ -537,7 +599,7 @@ function startAge(to) {
 const SAVE_KEY = 'empyr-sim-save-v2';
 function saveGame() { try { localStorage.setItem(SAVE_KEY, JSON.stringify({savedAt: Date.now(), G})); } catch (e) {} }
 function loadGame() {
-  try { const s = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null'); if (s && s.G && s.G.plots && s.G.plots.length === CELLS) { G = s.G; if (G.age == null) { G.age = 0; G.advancing = null; } if (G.speed == null) G.speed = 2; if (G.over == null) G.over = false; if (!G.world) { G.world = makeWorld(Math.random() * 4294967296); G.view = HOME; } if (!G.wild) { G.wild = makeWilds(); G.raid = null; } sel = TOWNP; return s.savedAt; } } catch (e) {}
+  try { const s = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null'); if (s && s.G && s.G.plots && s.G.plots.length === CELLS) { G = s.G; if (G.age == null) { G.age = 0; G.advancing = null; } if (G.speed == null) G.speed = 2; if (G.over == null) G.over = false; if (!G.world) { G.world = makeWorld(Math.random() * 4294967296); G.view = HOME; } if (!G.wild) { G.wild = makeWilds(); G.raid = null; } if (!G.soldiers) G.soldiers = []; sel = TOWNP; return s.savedAt; } } catch (e) {}
   return 0;
 }
 let report = null;
@@ -675,6 +737,13 @@ function closeWorld(go) {
 }
 function press(b) {
   if (wake()) return draw();
+  if (BT) {
+    if (BT.over) { if (b === 'M') BT = null; return draw(); }
+    if (b === 'L') BT.sol.tx = Math.max(0, BT.sol.x - 40);
+    if (b === 'R') BT.sol.tx = Math.min(192, BT.sol.x + 40);
+    if (b === 'M') battleDodge();
+    return draw();
+  }
   if (G.over && !cr.open) { if (b === 'M') startOver(); return draw(); }
   if (cr.open) {
     if (b === 'L') { cr.paused = true; crScroll(-3 * CR.lineH); }
@@ -699,6 +768,7 @@ function press(b) {
 }
 const menuTop = () => Math.min(80, Math.round((240 - (36 + menu.items.length * 24)) / 2));
 function tap(x, y) {
+  if (BT) { if (BT.over) BT = null; else BT.sol.tx = Math.max(0, Math.min(192, x - 24)); return draw(); }
   if (G.over) { if (y >= 200) startOver(); return draw(); }
   if (world) {
     const c = Math.floor((x - 6) / 78), r = Math.floor((y - 24) / 72);
@@ -761,6 +831,142 @@ function drawWorld() {
     cx.strokeRect(x + 1, y + 1, 70, 66);
   }
 }
+// ---------- Battles ----------
+// A small auto-battler. Your soldier walks in and slashes on its own; you move it (tap, L/R)
+// or dodge (M) out of the way of warned slashes and lobbed shots. Each soldier sent is one try:
+// when one falls the next steps in, and the creature keeps its wounds. Hold M to retreat.
+let BT = null;
+const GROUND = 212;
+const flip = rows => rows.map(r => r.split('').reverse().join(''));
+function startBattle(tgt, n) {
+  const squad = G.soldiers.sort((a, b) => b - a).splice(0, n);
+  const hp = creHp(tgt.c, tgt.str);
+  BT = {tgt, squad, fallen: 0, sol: null, cre: {x: 172, hp, max: hp, cd: 1.2, tele: 0}, shots: [], slash: 0, over: null, lines: []};
+  nextSoldier();
+  menu = null;
+}
+function nextSoldier() {
+  const xp = BT.squad[BT.fallen];
+  BT.sol = {xp, hp: soldierHp(), max: soldierHp(), x: 12, tx: null, cd: 0.5, dodge: 0, ghost: null};
+}
+function battleUpdate(dt) {
+  const b = BT, s = b.sol, c = b.cre, k = KIND[b.tgt.c];
+  if (b.over) return;
+  const sw = 48, cw = b.tgt.c === 'dragon' ? 60 : 48;
+  // Soldier: move where you sent it, else walk in; slash when close.
+  if (s.dodge > 0) s.dodge -= dt; else s.ghost = null;
+  if (s.tx != null) { const d = s.tx - s.x, st = Math.sign(d) * Math.min(Math.abs(d), 110 * dt); s.x += st; if (Math.abs(d) < 2) s.tx = null; }
+  else { const d = (c.x + cw / 2) - (s.x + sw / 2), want = (sw + cw) / 2 + 2; if (Math.abs(d) > want) s.x += Math.sign(d) * Math.min(Math.abs(d) - want, 60 * dt); }
+  s.x = Math.max(0, Math.min(240 - sw, s.x));
+  s.cd -= dt; if (b.slash > 0) b.slash -= dt;
+  const reach = Math.abs(c.x + cw / 2 - (s.x + sw / 2)) < (sw + cw) / 2 + 8;
+  if (reach && s.cd <= 0) { c.hp -= soldierDmg(s.xp); s.cd = 0.8; b.slash = 0.15; }
+  // Creature: melee ones close in and wind up a slash; the others keep away and lob shots.
+  const dist = Math.abs(c.x + cw / 2 - (s.x + sw / 2));
+  const melee = k.atk === 'slash' || (k.atk === 'rock' && dist < 80);
+  if (c.tele > 0) {
+    c.tele -= dt;
+    if (c.tele <= 0) { const face = s.x < c.x ? -1 : 1; const zone = c.x + cw / 2 + face * (cw / 2 + 16); if (Math.abs(s.x + sw / 2 - zone) < 30 && s.dodge <= 0) hurt(creDmg(b.tgt.c, b.tgt.str)); c.cd = k.every; }
+  } else {
+    if (melee && dist > (sw + cw) / 2 + 6) c.x += Math.sign(s.x - c.x) * k.speed * dt;
+    if (!melee && dist < 110) c.x += Math.sign(c.x - s.x) * k.speed * dt;
+    c.x = Math.max(0, Math.min(240 - cw, c.x));
+    c.cd -= dt;
+    if (c.cd <= 0) {
+      if (melee && dist < (sw + cw) / 2 + 30) c.tele = 0.6;
+      else if (!melee) { b.shots.push({x0: c.x + cw / 2, x1: s.x + sw / 2, t: 0, T: k.atk === 'knife' ? 0.7 : 1.0, kind: k.atk}); c.cd = k.every; }
+      else c.cd = 0.3;
+    }
+  }
+  b.shots = b.shots.filter(sh => { sh.t += dt; if (sh.t >= sh.T) { if (Math.abs(s.x + sw / 2 - sh.x1) < 22 && s.dodge <= 0) hurt(creDmg(b.tgt.c, b.tgt.str)); return false; } return true; });
+  if (c.hp <= 0) endBattle('win');
+}
+function hurt(d) {
+  const b = BT;
+  b.sol.hp -= d;
+  if (b.sol.hp <= 0) { b.fallen++; if (b.fallen >= b.squad.length) endBattle('lose'); else nextSoldier(); }
+}
+function battleDodge() {
+  const s = BT.sol, c = BT.cre;
+  s.ghost = s.x; s.dodge = 0.4; s.tx = Math.max(0, Math.min(192, s.x + (s.x < c.x ? -60 : 60)));
+}
+function endBattle(how) {
+  if (BT.over) return;
+  const b = BT, t = b.tgt, name = CREATURES[t.c].name.replace("THE ", "");
+  b.over = how;
+  const survivors = how === 'lose' ? [] : b.squad.slice(b.fallen).map(x => how === 'win' ? Math.min(10, x + 1) : x);
+  G.soldiers.push(...survivors);
+  const L = b.lines = [];
+  if (how === 'win') {
+    const loot = t.type === 'lair' ? {f: 2 * t.str, m: t.str, k: Math.round(t.str / 2)} : t.type === 'raid' ? {f: t.str, m: Math.round(t.str / 2), k: 0} : {f: Math.round(t.str / 2) + 2, m: 0, k: 0};
+    loot.f = Math.round(loot.f * (0.5 + Math.random())); loot.m = Math.round(loot.m * (0.5 + Math.random()));
+    G.food += h(loot.f); G.mat += h(loot.m); G.know += h(loot.k);
+    if (t.type === 'raid') { G.raid = null; addEvent(EV.WON, t.m, 0); L.push([name + " DRIVEN OFF", INK]); }
+    if (t.type === 'mob') { const w = G.wild[t.m], i = w.mobs.indexOf(t.k); if (i >= 0) w.mobs.splice(i, 1); addEvent(EV.WON, t.m, 1); L.push(["THE " + KIND[t.c].one + " IS SLAIN", INK]); }
+    if (t.type === 'lair') { const w = G.wild[t.m]; w.cleared = true; w.mobs = []; if (G.raid && G.raid.m === t.m) G.raid = null; addEvent(EV.CLEARED, t.m); L.push(["LAIR CLEARED", INK]); }
+    if (b.fallen) L.push([b.fallen + (b.fallen === 1 ? " SOLDIER FELL" : " SOLDIERS FELL"), DIMC]);
+    L.push(["+1 EXPERIENCE", GOOD]);
+    L.push([[loot.f && "+" + loot.f + " FOOD", loot.m && "+" + loot.m + " MAT"].filter(Boolean).join(" "), GOLD]);
+    if (loot.k) L.push(["+" + loot.k + " KNOWLEDGE", GOLD]);
+  } else {
+    if (b.fallen) addEvent(EV.LOST, t.m, b.fallen);
+    L.push([how === 'retreat' ? "YOU RETREATED" : "ALL SOLDIERS FELL", BAD]);
+    if (b.fallen && how === 'retreat') L.push([b.fallen + (b.fallen === 1 ? " SOLDIER FELL" : " SOLDIERS FELL"), DIMC]);
+    if (survivors.length) L.push([survivors.length + " CAME HOME", INK]);
+  }
+  saveGame();
+}
+// While you're away: decided by the numbers. Each soldier dodges about half the attacks.
+function autoBattle(tgt) {
+  let hp = creHp(tgt.c, tgt.str), fallen = 0;
+  const k = KIND[tgt.c], squad = G.soldiers.sort((a, b) => b - a).splice(0);
+  for (const xp of squad) {
+    const lasts = soldierHp() / (creDmg(tgt.c, tgt.str) * 0.5 / k.every);
+    hp -= soldierDmg(xp) / 0.8 * lasts;
+    if (hp <= 0) break;
+    fallen++;
+  }
+  const won = hp <= 0;
+  G.soldiers.push(...squad.slice(fallen).map(x => won ? Math.min(10, x + 1) : x));
+  if (fallen) addEvent(EV.LOST, tgt.m, fallen);
+  if (won && tgt.type === 'raid') { G.raid = null; addEvent(EV.WON, tgt.m, 0); }
+}
+function drawBattle() {
+  const b = BT, s = b.sol, c = b.cre, kc = b.tgt.c;
+  rect(0, 0, 240, 240, BG);
+  if (b.over) {
+    ctext(b.over === 'win' ? "VICTORY!" : b.over === 'retreat' ? "RETREAT" : "DEFEAT", 30, b.over === 'win' ? GOOD : BAD, 4);
+    b.lines.forEach(([t, col], i) => ctext(t.slice(0, 18), 86 + i * 22, col));
+    ctext("M: BACK", 218, INK);
+    return;
+  }
+  // Top row: one pip per soldier sent, then your health (green) and the creature's (yellow).
+  b.squad.forEach((_, i) => rect(6 + i * 7, 5, 4, 12, i < b.squad.length - b.fallen ? INK : '#3a3934'));
+  const bx = 8 + b.squad.length * 7;
+  cx.strokeStyle = INK; cx.lineWidth = 1; cx.strokeRect(bx + .5, 5.5, 114 - bx, 11); cx.strokeRect(126.5, 5.5, 107, 11);
+  rect(bx + 2, 7, Math.max(0, (110 - bx) * s.hp / s.max), 8, GOOD);
+  const cw2 = Math.max(0, 103 * c.hp / c.max); rect(231 - cw2, 7, cw2, 8, BAD);
+  ctext(KIND[kc].one, 222, DIMC);
+  for (let x = 6; x < 236; x += 6) rect(x, GROUND, 3, 3, '#3a3934');
+  const big = (rows, x, y, col, sc) => { cx.fillStyle = col; rows.forEach((r, ry) => { for (let rx = 0; rx < r.length; rx++) if (r[rx] === '#') cx.fillRect(Math.round(x) + rx * sc, y + ry * sc, sc, sc); }); };
+  const sFace = c.x > s.x ? 1 : -1, cFace = -sFace;
+  const fighter = sFace > 0 ? S.fighter : flip(S.fighter);
+  const creRows = KIND[kc].face === cFace ? S[kc] : flip(S[kc]);
+  const csc = kc === 'dragon' ? 5 : 4, cw = 12 * csc;
+  if (s.ghost != null) big(fighter, s.ghost, GROUND - 48, '#5a5850', 4);
+  big(fighter, s.x, GROUND - 48, INK, 4);
+  if (b.slash > 0) big(sFace > 0 ? S.arc : flip(S.arc), s.x + (sFace > 0 ? 44 : -32), GROUND - 44, INK, 3);
+  big(creRows, c.x, GROUND - 12 * csc, INK, csc);
+  if (c.tele > 0 && Math.floor(c.tele * 10) % 2 === 0) big(cFace < 0 ? S.arcDot : flip(S.arcDot), c.x + (cFace < 0 ? -30 : cw - 6), GROUND - 44, '#ffd23f', 3);
+  b.shots.forEach(sh => {
+    const f = sh.t / sh.T, x = sh.x0 + (sh.x1 - sh.x0) * f, y = GROUND - 30 - Math.sin(f * Math.PI) * (sh.kind === 'knife' ? 30 : 70);
+    rect(sh.x1 - 6, GROUND - 2, 12, 2, '#ffd23f');  // where it will land
+    if (sh.kind === 'knife') big(S.knife, x - 12, y, INK, 2);
+    if (sh.kind === 'rock') big(S.rock, x - 6, y, INK, 3);
+    if (sh.kind === 'fire') { big(S.fireO, x - 12, y - 9, '#ff8a3d', 3); big(S.fireI, x - 12, y - 9, '#ffd23f', 3); }
+  });
+}
+
 // ---------- Raid animation ----------
 // Sparks: two sets of yellow crosses take turns. Flames: specks and broken strokes rising
 // from the ground, new every frame, orange low and yellow high. Both drawn around the plot.
@@ -799,6 +1005,7 @@ function drawDebris(ox, oy) {
 function draw() {
   cv.style.filter = screenOff ? 'brightness(0)' : dim ? 'brightness(0.3)' : '';
   if (cr.open) return drawCrawl();
+  if (BT) return drawBattle();
   if (G.over) return drawEnd();
   if (world) return drawWorld();
   rect(0, 0, 240, 240, BG);
@@ -831,6 +1038,11 @@ function draw() {
     else {
       blit(S[sprite(p.b)], ox, oy);
       if (PRODUCER(p.b) && !p.worked) { cx.fillStyle = INK; blit(S.idle, ox, oy); }
+      if (p.b === BARRACKS) {
+        const first = G.plots.findIndex(q => q.b === BARRACKS && q.built) === i;
+        if (first) for (let j = 0; j < Math.min(7, G.soldiers.length); j++) rect((ox + 1) * PX + j * 5, (oy + 11) * PX, 3, 3, GOOD);
+        if (p.train != null) rect((ox + 1) * PX, (oy + 10) * PX, Math.floor(p.train * 10 / T.trainTicks) * PX, PX, INK);
+      }
       if (p.b === TOWN && G.advancing) rect((ox + 1) * PX, (oy + 11) * PX, Math.floor(G.advancing.prog * 10 / T.ageTime) * PX, PX, '#7fd18b');
     }
     if (i === sel) { cx.fillStyle = '#ffd23f'; blit(S.bracket, ox, oy); }
@@ -859,7 +1071,7 @@ cv.addEventListener('pointerdown', e => {
   if (wake()) { ptr = {swallow: true}; return draw(); }
   ptr = {sx: p.x, sy: p.y, ly: p.y, moved: false, swiped: false, long: null};
   // Press and hold the top row: the world view.
-  if (!cr.open && p.y < GY * PX) ptr.long = setTimeout(() => { if (ptr && !ptr.moved) { ptr.longDone = true; openWorld(false); } }, 500);
+  if (!cr.open && p.y < GY * PX) ptr.long = setTimeout(() => { if (ptr && !ptr.moved) { ptr.longDone = true; if (BT && !BT.over) endBattle('retreat'); else if (!BT) openWorld(false); draw(); } }, 500);
 });
 cv.addEventListener('pointermove', e => {
   if (!ptr || ptr.swallow) return;
@@ -867,7 +1079,7 @@ cv.addEventListener('pointermove', e => {
   if (Math.abs(dy0) > 14 || Math.abs(dx) > 14) ptr.moved = true;
   const dy = p.y - ptr.ly; ptr.ly = p.y;
   if (cr.open) { if (ptr.moved && dy && !ptr.swiped) { cr.paused = true; crScroll(-dy * 0.6); } return; }
-  if (menu || G.over || world || ptr.swiped) return;
+  if (BT || menu || G.over || world || ptr.swiped) return;
   if (ptr.sy < GY * PX) { if (dy0 > 40) { ptr.swiped = true; openCrawl(true); } return; }
   // Swipe across the grid: the next map slides in, as if you dragged the world.
   if (Math.max(Math.abs(dx), Math.abs(dy0)) > 40) {
@@ -880,7 +1092,7 @@ const up = e => {
   if (ptr && ptr.long) clearTimeout(ptr.long);
   if (ptr && !ptr.swallow && !ptr.moved && !ptr.swiped && !ptr.longDone) {
     if (cr.open) cr.paused = !cr.paused;
-    else if (!menu && !world && !G.over && ptr.sy < GY * PX) { if (ptr.sx >= 200) cycleSpeed(); }
+    else if (!BT && !menu && !world && !G.over && ptr.sy < GY * PX) { if (ptr.sx >= 200) cycleSpeed(); }
     else tap(ptr.sx, ptr.sy);
   }
   ptr = null;
@@ -892,7 +1104,7 @@ for (const b of ['L','R']) document.getElementById('b' + b).addEventListener('cl
 let mTimer = null, mHeld = false;
 const mDown = () => {
   if (mTimer || mHeld) return;
-  mTimer = setTimeout(() => { mTimer = null; mHeld = true; if (!wake()) openWorld(true); draw(); }, 450);
+  mTimer = setTimeout(() => { mTimer = null; mHeld = true; if (!wake()) { if (BT && !BT.over) endBattle('retreat'); else if (!BT) openWorld(true); } draw(); }, 450);
 };
 const mUp = () => {
   if (mTimer) { clearTimeout(mTimer); mTimer = null; press('M'); }
@@ -955,7 +1167,9 @@ document.getElementById('away').addEventListener('click', e => { const b = e.tar
 addEventListener('visibilitychange', () => { if (document.hidden) saveGame(); });
 function loop(now) {
   const dt = Math.min(now - last, 1000); last = now;
-  if (cr.open) {
+  if (BT) {
+    battleUpdate(dt / 1000);  // battles run in real time; the town waits
+  } else if (cr.open) {
     if (!cr.paused) { crScroll(CR.speed * dt / 1000); if (cr.scroll >= crEnd()) cr.paused = true; }
   } else {
     const sdt = dt * clockMult;
@@ -994,6 +1208,7 @@ function renderStats() {
     ["Food", fmt(G.food) + " " + sgn(rate.f)],
     ["Materials", fmt(G.mat) + " " + sgn(rate.m)],
     ["Knowledge", fmt(G.know) + " " + sgn(rate.k)],
+    ["Soldiers", `${G.soldiers.length} <small>of ${soldierRoom()} room${G.soldiers.length ? ", best +" + Math.max(...G.soldiers) * 10 + "%" : ""}</small>`],
     ["Raid", G.raid ? `<small class="dn">${CREATURES[G.raid.c].name.toLowerCase()} on the ${BNAME[G.plots[G.raid.plot].b].toLowerCase()}, ${G.raid.left} ticks left</small>` : '<small>none</small>'],
     ["Age", AGE_NAMES[G.age].toLowerCase().replace(/^./, c => c.toUpperCase()) + (G.advancing ? ` <small>→ ${AGE_NAMES[G.advancing.to].toLowerCase()} ${Math.floor(G.advancing.prog * 100 / T.ageTime)}%</small>` : G.age < 3 ? ` <small>next: ${ageCost(G.age + 1)} knowledge</small>` : '')],
     ["People", `${G.people} <small>of ${housing()} room</small>`],
@@ -1015,7 +1230,7 @@ tune.addEventListener('input', e => { const k = e.target.id.slice(2); const v = 
 document.getElementById('defaults').addEventListener('click', () => { T = Object.assign({}, DEF); for (const k in DEF) document.getElementById('t-' + k).value = T[k]; mark(); save(); renderStats(); });
 document.getElementById('copy').addEventListener('click', async () => {
   const changed = Object.keys(DEF).filter(k => T[k] !== DEF[k]);
-  const lines = ["Empyr sim settings (simulator 0.10.0)", changed.length ? "Changed:" : "No changes from the firmware.", ...changed.map(k => `  ${FW[k]}: ${DEF[k]} -> ${T[k]}`)];
+  const lines = ["Empyr sim settings (simulator 0.11.0)", changed.length ? "Changed:" : "No changes from the firmware.", ...changed.map(k => `  ${FW[k]}: ${DEF[k]} -> ${T[k]}`)];
   const s = lines.join('\n'), out = document.getElementById('out'), btn = document.getElementById('copy');
   out.value = s; out.hidden = false;
   try { await navigator.clipboard.writeText(s); btn.textContent = 'Copied'; } catch (e) { out.select(); btn.textContent = 'Select and copy below'; }
@@ -1054,6 +1269,7 @@ mark(); fit();
   if (savedAt) { comeBack(Math.floor((Date.now() - savedAt) / 60000)); openCrawl(false); }
   else { newGame(); saveGame(); }
 }
+window.empyrDebug = () => ({G, BT, wildPlots, sel});  // for testing from the browser console
 setSpeed(G.speed); renderLog(); renderStats(); draw(); requestAnimationFrame(loop);
 }
 </script>
