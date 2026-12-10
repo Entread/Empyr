@@ -914,7 +914,8 @@ function duelUpdate(dt) {
   if (b.next <= 0) { const [gap, isBig] = pat[b.pat % pat.length]; b.beats.push({t: TRAVEL, big: isBig}); b.pat++; b.next = gap; }
   b.beats.forEach(x => x.t -= dt);
   b.beats = b.beats.filter(x => { if (x.t < -WINDOW) { duelHurt(Math.round(creDmg(b.tgt.c, b.tgt.str) * (x.big ? 1.5 : 1))); return false; } return true; });
-  for (const k of ['cw', 'recover', 'poseT', 'sparks', 'ok']) b[k] -= dt;
+  for (const k of ['cw', 'recover', 'poseT', 'sparks', 'ok', 'knock', 'slashT']) b[k] = (b[k] || 0) - dt;
+  if (b.pop) { b.pop.t -= dt; if (b.pop.t <= 0) b.pop = null; }
   b.cre.hurt -= dt;
   if (b.flash) { b.flash.t -= dt; if (b.flash.t <= 0) b.flash = null; }
   if (b.cre.hp <= 0) endBattle('win');
@@ -925,17 +926,17 @@ function duelHurt(d) {
   if (b.sol.hp <= 0) { b.fallen++; if (b.fallen >= b.squad.length) endBattle('lose'); else { duelSoldier(); b.flash = {text: "NEXT SOLDIER", col: INK, t: 0.8}; } }
 }
 const pose = (p, t) => { BT.pose = p; BT.poseT = t; };
-function duelHit(d) { BT.cre.hp -= d; BT.cre.hurt = 0.15; }
+function duelHit(d, hard) { const v = Math.round(d * 10) / 10; BT.cre.hp -= d; BT.cre.hurt = hard ? 0.35 : 0.15; BT.knock = hard ? 0.3 : 0.12; BT.pop = {text: '-' + v, t: 0.7, hard}; }
 function duelAct(kind) {
   const b = BT, dmg = soldierDmg(b.sol.xp);
   const near = b.beats.find(x => Math.abs(x.t) <= (kind === 'dodge' ? WINDOW + 0.08 : WINDOW));
   if (kind === 'smart') kind = b.cw > 0 ? 'counter' : near ? 'block' : 'attack';
   if (kind === 'attack' && b.cw > 0) kind = 'counter';
-  if (kind === 'counter') { duelHit(2 * dmg); b.cw = 0; pose('strike', 0.25); b.flash = {text: "COUNTER X2", col: GOOD, t: 0.6}; return; }
+  if (kind === 'counter') { duelHit(3 * dmg, true); b.cw = 0; pose('strike', 0.3); b.slashT = 0.2; b.flash = {text: "COUNTER X3", col: GOOD, t: 0.7}; return; }
   if (b.recover > 0) return;
-  if (kind === 'attack') { duelHit(dmg); pose('strike', 0.2); b.recover = 0.45; return; }
+  if (kind === 'attack') { duelHit(dmg); pose('strike', 0.2); b.slashT = 0.12; b.recover = 0.45; return; }
   if (kind === 'block') {
-    if (near) { b.beats.splice(b.beats.indexOf(near), 1); b.cw = 0.55; pose('block', 0.3); b.sparks = 0.25; b.ok = 0.3; b.flash = {text: "BLOCK!", col: GOOD, t: 0.5}; }
+    if (near) { b.beats.splice(b.beats.indexOf(near), 1); b.cw = 1.0; pose('block', 0.3); b.sparks = 0.25; b.ok = 0.3; b.flash = {text: "BLOCK!", col: GOOD, t: 0.45}; }
     else { b.recover = 0.3; b.flash = {text: "TOO EARLY", col: DIMC, t: 0.5}; }
     return;
   }
@@ -956,7 +957,12 @@ function drawDuel() {
   const sp = b.poseT > 0 ? b.pose : null;
   big(sp === 'block' ? S.block : sp === 'strike' ? S.strike : S.fighter, sp === 'dodge' ? 4 : sp === 'strike' ? 36 : 20, FLOOR - 72, INK, 6);
   const crows = kc === 'wolf' && soon ? flip(S.wolfWind) : creFacingLeft(kc);
-  big(crows, soon && kc !== 'wolf' ? 156 : 146, FLOOR - 72, c.hurt > 0 ? DIMC : INK, 6);
+  const cxp = (soon && kc !== 'wolf' ? 156 : 146) + Math.max(0, b.knock) * 50;  // knocked back when hit
+  big(crows, cxp, FLOOR - 72, c.hurt > 0 && Math.floor(c.hurt * 20) % 2 ? '#ffd23f' : INK, 6);
+  if (b.slashT > 0) big(S.arc, 104, FLOOR - 70, INK, 5);
+  if (b.pop) text(b.pop.text, cxp + 20, 70 - (0.7 - b.pop.t) * 30, b.pop.hard ? GOOD : INK, b.pop.hard ? 3 : 2);
+  // After a block: a pulsing prompt to counter.
+  if (b.cw > 0 && Math.floor(b.cw * 8) % 2 === 0) ctext("HIT NOW!", 80, GOOD, 2);
   if (soon) text("!", 200, 84, '#ffd23f', 4);
   if (b.sparks > 0) { cx.fillStyle = '#ffd23f'; [[106, 126], [112, 150], [100, 142]].forEach(([x, y]) => drawSpark(x, y, 1)); }
   if (b.flash) ctext(b.flash.text, 40, b.flash.col, 3);
@@ -1415,7 +1421,7 @@ mark(); fit();
   if (savedAt) { comeBack(Math.floor((Date.now() - savedAt) / 60000)); openCrawl(false); }
   else { newGame(); saveGame(); }
 }
-window.empyrDebug = () => ({G, BT, wildPlots, sel});  // for testing from the browser console
+window.empyrDebug = () => ({G, BT, wildPlots, sel, startBattle});  // for testing from the browser console
 setSpeed(G.speed); renderLog(); renderStats(); draw(); requestAnimationFrame(loop);
 }
 </script>
