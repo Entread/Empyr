@@ -43,7 +43,7 @@ button,input{font:inherit;color:inherit}
 .btns button:active,.btns button.on{transform:translateY(2px);box-shadow:0 1px 0 #aaa597}
 .hint{margin:0;color:var(--mute);font-size:13px;text-align:center}
 </style>
-<header class="top"><h1>Empyr simulator</h1><p>Simulator <span id="ver">0.11.0</span> · the board runs 0.6.0</p></header>
+<header class="top"><h1>Empyr simulator</h1><p>Simulator <span id="ver">0.12.0</span> · the board runs 0.6.0</p></header>
 <main class="wrap">
 <section>
 <div class="dev">
@@ -174,6 +174,9 @@ fireO:["..###...", ".#####..", "#######.", "#######.", ".#####..", "..###..."],
 fireI:["........", "..##....", ".####...", ".####...", "..##....", "........"],
 knife:["##########..", ".#######...."],
 rock:[".##.", "####", "####", ".##."],
+block:["............", "....###.....", "....###..##.", "....##..#..#", "...####.#..#", "..#.###.#..#", "....####.##.", "....###.....", "...##.##....", "...#...#....", "..##...##...", "............"],
+strike:["............", "....###.....", "....###.....", "....##......", "...#########", "..#.###.....", "....####....", "....###.....", "...##.##....", "...#...#....", "..##...##...", "............"],
+wolfWind:["............", "............", "............", "#...........", ".#..........", ".########...", "##########..", "###########.", ".#.......###", ".#.......#.#", "............", "............"],
 idle:["............","........###.",".........#..","........###.","............","............","............","............","............","............","............","............"]};
 const I = {food:["..#..",".###.","..#..",".###.","..#.."],mat:["#####","#.#.#","#####",".#.#.","#####"],know:["##.##","#.#.#","#.#.#","#.#.#","##.##"],ppl:["..#..",".###.","..#..",".#.#.",".#.#."]};
 const DIG = ["### #.# #.# #.# ###",".#. ##. .#. .#. ###","### ..# ### #.. ###","### ..# .## ..# ###","#.# #.# ### ..# ..#","### #.. ### ..# ###","### #.. ### #.# ###","### ..# ..# .#. .#.","### #.# ### #.# ###","### #.# ### ..# ###"].map(s=>s.split(' '));
@@ -737,13 +740,7 @@ function closeWorld(go) {
 }
 function press(b) {
   if (wake()) return draw();
-  if (BT) {
-    if (BT.over) { if (b === 'M') BT = null; return draw(); }
-    if (b === 'L') BT.sol.tx = Math.max(0, BT.sol.x - 40);
-    if (b === 'R') BT.sol.tx = Math.min(192, BT.sol.x + 40);
-    if (b === 'M') battleDodge();
-    return draw();
-  }
+  if (BT) { battlePress(b); return draw(); }
   if (G.over && !cr.open) { if (b === 'M') startOver(); return draw(); }
   if (cr.open) {
     if (b === 'L') { cr.paused = true; crScroll(-3 * CR.lineH); }
@@ -768,7 +765,7 @@ function press(b) {
 }
 const menuTop = () => Math.min(80, Math.round((240 - (36 + menu.items.length * 24)) / 2));
 function tap(x, y) {
-  if (BT) { if (BT.over) BT = null; else BT.sol.tx = Math.max(0, Math.min(192, x - 24)); return draw(); }
+  if (BT) { battleTap(x, y); return draw(); }
   if (G.over) { if (y >= 200) startOver(); return draw(); }
   if (world) {
     const c = Math.floor((x - 6) / 78), r = Math.floor((y - 24) / 72);
@@ -832,70 +829,23 @@ function drawWorld() {
   }
 }
 // ---------- Battles ----------
-// A small auto-battler. Your soldier walks in and slashes on its own; you move it (tap, L/R)
-// or dodge (M) out of the way of warned slashes and lobbed shots. Each soldier sent is one try:
-// when one falls the next steps in, and the creature keeps its wounds. Hold M to retreat.
+// Raids and single creatures: a timing duel. Lairs: a turn-based skirmish on the lair's map.
+// Each soldier sent is one try in a duel, one figure in a skirmish. Hold M to retreat.
 let BT = null;
-const GROUND = 212;
 const flip = rows => rows.map(r => r.split('').reverse().join(''));
 function startBattle(tgt, n) {
   const squad = G.soldiers.sort((a, b) => b - a).splice(0, n);
-  const hp = creHp(tgt.c, tgt.str);
-  BT = {tgt, squad, fallen: 0, sol: null, cre: {x: 172, hp, max: hp, cd: 1.2, tele: 0}, shots: [], slash: 0, over: null, lines: []};
-  nextSoldier();
   menu = null;
+  if (tgt.type === 'lair') startGrid(tgt, squad); else startDuel(tgt, squad);
 }
-function nextSoldier() {
-  const xp = BT.squad[BT.fallen];
-  BT.sol = {xp, hp: soldierHp(), max: soldierHp(), x: 12, tx: null, cd: 0.5, dodge: 0, ghost: null};
-}
-function battleUpdate(dt) {
-  const b = BT, s = b.sol, c = b.cre, k = KIND[b.tgt.c];
-  if (b.over) return;
-  const sw = 48, cw = b.tgt.c === 'dragon' ? 60 : 48;
-  // Soldier: move where you sent it, else walk in; slash when close.
-  if (s.dodge > 0) s.dodge -= dt; else s.ghost = null;
-  if (s.tx != null) { const d = s.tx - s.x, st = Math.sign(d) * Math.min(Math.abs(d), 110 * dt); s.x += st; if (Math.abs(d) < 2) s.tx = null; }
-  else { const d = (c.x + cw / 2) - (s.x + sw / 2), want = (sw + cw) / 2 + 2; if (Math.abs(d) > want) s.x += Math.sign(d) * Math.min(Math.abs(d) - want, 60 * dt); }
-  s.x = Math.max(0, Math.min(240 - sw, s.x));
-  s.cd -= dt; if (b.slash > 0) b.slash -= dt;
-  const reach = Math.abs(c.x + cw / 2 - (s.x + sw / 2)) < (sw + cw) / 2 + 8;
-  if (reach && s.cd <= 0) { c.hp -= soldierDmg(s.xp); s.cd = 0.8; b.slash = 0.15; }
-  // Creature: melee ones close in and wind up a slash; the others keep away and lob shots.
-  const dist = Math.abs(c.x + cw / 2 - (s.x + sw / 2));
-  const melee = k.atk === 'slash' || (k.atk === 'rock' && dist < 80);
-  if (c.tele > 0) {
-    c.tele -= dt;
-    if (c.tele <= 0) { const face = s.x < c.x ? -1 : 1; const zone = c.x + cw / 2 + face * (cw / 2 + 16); if (Math.abs(s.x + sw / 2 - zone) < 30 && s.dodge <= 0) hurt(creDmg(b.tgt.c, b.tgt.str)); c.cd = k.every; }
-  } else {
-    if (melee && dist > (sw + cw) / 2 + 6) c.x += Math.sign(s.x - c.x) * k.speed * dt;
-    if (!melee && dist < 110) c.x += Math.sign(c.x - s.x) * k.speed * dt;
-    c.x = Math.max(0, Math.min(240 - cw, c.x));
-    c.cd -= dt;
-    if (c.cd <= 0) {
-      if (melee && dist < (sw + cw) / 2 + 30) c.tele = 0.6;
-      else if (!melee) { b.shots.push({x0: c.x + cw / 2, x1: s.x + sw / 2, t: 0, T: k.atk === 'knife' ? 0.7 : 1.0, kind: k.atk}); c.cd = k.every; }
-      else c.cd = 0.3;
-    }
-  }
-  b.shots = b.shots.filter(sh => { sh.t += dt; if (sh.t >= sh.T) { if (Math.abs(s.x + sw / 2 - sh.x1) < 22 && s.dodge <= 0) hurt(creDmg(b.tgt.c, b.tgt.str)); return false; } return true; });
-  if (c.hp <= 0) endBattle('win');
-}
-function hurt(d) {
-  const b = BT;
-  b.sol.hp -= d;
-  if (b.sol.hp <= 0) { b.fallen++; if (b.fallen >= b.squad.length) endBattle('lose'); else nextSoldier(); }
-}
-function battleDodge() {
-  const s = BT.sol, c = BT.cre;
-  s.ghost = s.x; s.dodge = 0.4; s.tx = Math.max(0, Math.min(192, s.x + (s.x < c.x ? -60 : 60)));
-}
+// Shared ending: what happened, loot, experience, events.
 function endBattle(how) {
-  if (BT.over) return;
+  if (!BT || BT.over) return;
   const b = BT, t = b.tgt, name = CREATURES[t.c].name.replace("THE ", "");
   b.over = how;
-  const survivors = how === 'lose' ? [] : b.squad.slice(b.fallen).map(x => how === 'win' ? Math.min(10, x + 1) : x);
-  G.soldiers.push(...survivors);
+  const alive = b.mode === 'grid' ? b.units.filter(u => u.side === 'you').map(u => u.xp) : how === 'lose' ? [] : b.squad.slice(b.fallen);
+  const fallen = b.squad.length - alive.length;
+  G.soldiers.push(...alive.map(x => how === 'win' ? Math.min(10, x + 1) : x));
   const L = b.lines = [];
   if (how === 'win') {
     const loot = t.type === 'lair' ? {f: 2 * t.str, m: t.str, k: Math.round(t.str / 2)} : t.type === 'raid' ? {f: t.str, m: Math.round(t.str / 2), k: 0} : {f: Math.round(t.str / 2) + 2, m: 0, k: 0};
@@ -904,15 +854,15 @@ function endBattle(how) {
     if (t.type === 'raid') { G.raid = null; addEvent(EV.WON, t.m, 0); L.push([name + " DRIVEN OFF", INK]); }
     if (t.type === 'mob') { const w = G.wild[t.m], i = w.mobs.indexOf(t.k); if (i >= 0) w.mobs.splice(i, 1); addEvent(EV.WON, t.m, 1); L.push(["THE " + KIND[t.c].one + " IS SLAIN", INK]); }
     if (t.type === 'lair') { const w = G.wild[t.m]; w.cleared = true; w.mobs = []; if (G.raid && G.raid.m === t.m) G.raid = null; addEvent(EV.CLEARED, t.m); L.push(["LAIR CLEARED", INK]); }
-    if (b.fallen) L.push([b.fallen + (b.fallen === 1 ? " SOLDIER FELL" : " SOLDIERS FELL"), DIMC]);
+    if (fallen) L.push([fallen + (fallen === 1 ? " SOLDIER FELL" : " SOLDIERS FELL"), DIMC]);
     L.push(["+1 EXPERIENCE", GOOD]);
     L.push([[loot.f && "+" + loot.f + " FOOD", loot.m && "+" + loot.m + " MAT"].filter(Boolean).join(" "), GOLD]);
     if (loot.k) L.push(["+" + loot.k + " KNOWLEDGE", GOLD]);
   } else {
-    if (b.fallen) addEvent(EV.LOST, t.m, b.fallen);
+    if (fallen) addEvent(EV.LOST, t.m, fallen);
     L.push([how === 'retreat' ? "YOU RETREATED" : "ALL SOLDIERS FELL", BAD]);
-    if (b.fallen && how === 'retreat') L.push([b.fallen + (b.fallen === 1 ? " SOLDIER FELL" : " SOLDIERS FELL"), DIMC]);
-    if (survivors.length) L.push([survivors.length + " CAME HOME", INK]);
+    if (fallen && how === 'retreat') L.push([fallen + (fallen === 1 ? " SOLDIER FELL" : " SOLDIERS FELL"), DIMC]);
+    if (alive.length) L.push([alive.length + " CAME HOME", INK]);
   }
   saveGame();
 }
@@ -931,8 +881,9 @@ function autoBattle(tgt) {
   if (fallen) addEvent(EV.LOST, tgt.m, fallen);
   if (won && tgt.type === 'raid') { G.raid = null; addEvent(EV.WON, tgt.m, 0); }
 }
+function battleUpdate(dt) { if (BT && !BT.over) (BT.mode === 'duel' ? duelUpdate : gridUpdate)(dt); }
 function drawBattle() {
-  const b = BT, s = b.sol, c = b.cre, kc = b.tgt.c;
+  const b = BT;
   rect(0, 0, 240, 240, BG);
   if (b.over) {
     ctext(b.over === 'win' ? "VICTORY!" : b.over === 'retreat' ? "RETREAT" : "DEFEAT", 30, b.over === 'win' ? GOOD : BAD, 4);
@@ -940,31 +891,220 @@ function drawBattle() {
     ctext("M: BACK", 218, INK);
     return;
   }
-  // Top row: one pip per soldier sent, then your health (green) and the creature's (yellow).
+  (b.mode === 'duel' ? drawDuel : drawGrid)();
+}
+const big = (rows, x, y, col, sc) => { cx.fillStyle = col; rows.forEach((r, ry) => { for (let rx = 0; rx < r.length; rx++) if (r[rx] === '#') cx.fillRect(Math.round(x) + rx * sc, y + ry * sc, sc, sc); }); };
+const creFacingLeft = c => KIND[c].face === -1 ? S[c] : flip(S[c]);
+
+// ---------- Timing duel ----------
+// The creature's attacks slide along a track toward a line. Press as one reaches it to block;
+// right after a block, press again to counter for double damage. A plain attack hits for normal
+// damage but leaves you open for a moment. L dodges (no counter).
+const PATTERN = {wolf: [[0.9, 0], [0.9, 0], [1.7, 1]], boar: [[1.4, 0], [1.6, 1]], beast: [[1.9, 1]], bandit: [[1.0, 0], [1.6, 0]], troll: [[2.3, 1]], dragon: [[1.2, 0], [0.5, 0], [1.7, 1]]};
+const TRAVEL = 1.6, WINDOW = 0.16, FLOOR = 196;
+function startDuel(tgt, squad) {
+  const hp = creHp(tgt.c, tgt.str);
+  BT = {mode: 'duel', tgt, squad, fallen: 0, cre: {hp, max: hp, hurt: 0}, beats: [], next: 1.2, pat: 0, cw: 0, recover: 0, pose: null, poseT: 0, flash: null, sparks: 0, ok: 0, over: null};
+  duelSoldier();
+}
+function duelSoldier() { const xp = BT.squad[BT.fallen]; BT.sol = {xp, hp: soldierHp(), max: soldierHp()}; }
+function duelUpdate(dt) {
+  const b = BT, pat = PATTERN[b.tgt.c];
+  b.next -= dt;
+  if (b.next <= 0) { const [gap, isBig] = pat[b.pat % pat.length]; b.beats.push({t: TRAVEL, big: isBig}); b.pat++; b.next = gap; }
+  b.beats.forEach(x => x.t -= dt);
+  b.beats = b.beats.filter(x => { if (x.t < -WINDOW) { duelHurt(Math.round(creDmg(b.tgt.c, b.tgt.str) * (x.big ? 1.5 : 1))); return false; } return true; });
+  for (const k of ['cw', 'recover', 'poseT', 'sparks', 'ok']) b[k] -= dt;
+  b.cre.hurt -= dt;
+  if (b.flash) { b.flash.t -= dt; if (b.flash.t <= 0) b.flash = null; }
+  if (b.cre.hp <= 0) endBattle('win');
+}
+function duelHurt(d) {
+  const b = BT;
+  b.sol.hp -= d; b.flash = {text: "OUCH -" + d, col: BAD, t: 0.6};
+  if (b.sol.hp <= 0) { b.fallen++; if (b.fallen >= b.squad.length) endBattle('lose'); else { duelSoldier(); b.flash = {text: "NEXT SOLDIER", col: INK, t: 0.8}; } }
+}
+const pose = (p, t) => { BT.pose = p; BT.poseT = t; };
+function duelHit(d) { BT.cre.hp -= d; BT.cre.hurt = 0.15; }
+function duelAct(kind) {
+  const b = BT, dmg = soldierDmg(b.sol.xp);
+  const near = b.beats.find(x => Math.abs(x.t) <= (kind === 'dodge' ? WINDOW + 0.08 : WINDOW));
+  if (kind === 'smart') kind = b.cw > 0 ? 'counter' : near ? 'block' : 'attack';
+  if (kind === 'attack' && b.cw > 0) kind = 'counter';
+  if (kind === 'counter') { duelHit(2 * dmg); b.cw = 0; pose('strike', 0.25); b.flash = {text: "COUNTER X2", col: GOOD, t: 0.6}; return; }
+  if (b.recover > 0) return;
+  if (kind === 'attack') { duelHit(dmg); pose('strike', 0.2); b.recover = 0.45; return; }
+  if (kind === 'block') {
+    if (near) { b.beats.splice(b.beats.indexOf(near), 1); b.cw = 0.55; pose('block', 0.3); b.sparks = 0.25; b.ok = 0.3; b.flash = {text: "BLOCK!", col: GOOD, t: 0.5}; }
+    else { b.recover = 0.3; b.flash = {text: "TOO EARLY", col: DIMC, t: 0.5}; }
+    return;
+  }
+  if (kind === 'dodge') {
+    if (near) { b.beats.splice(b.beats.indexOf(near), 1); pose('dodge', 0.3); b.flash = {text: "DODGED", col: INK, t: 0.5}; }
+    else b.recover = 0.3;
+  }
+}
+function drawDuel() {
+  const b = BT, s = b.sol, c = b.cre, kc = b.tgt.c;
   b.squad.forEach((_, i) => rect(6 + i * 7, 5, 4, 12, i < b.squad.length - b.fallen ? INK : '#3a3934'));
   const bx = 8 + b.squad.length * 7;
   cx.strokeStyle = INK; cx.lineWidth = 1; cx.strokeRect(bx + .5, 5.5, 114 - bx, 11); cx.strokeRect(126.5, 5.5, 107, 11);
   rect(bx + 2, 7, Math.max(0, (110 - bx) * s.hp / s.max), 8, GOOD);
   const cw2 = Math.max(0, 103 * c.hp / c.max); rect(231 - cw2, 7, cw2, 8, BAD);
-  ctext(KIND[kc].one, 222, DIMC);
-  for (let x = 6; x < 236; x += 6) rect(x, GROUND, 3, 3, '#3a3934');
-  const big = (rows, x, y, col, sc) => { cx.fillStyle = col; rows.forEach((r, ry) => { for (let rx = 0; rx < r.length; rx++) if (r[rx] === '#') cx.fillRect(Math.round(x) + rx * sc, y + ry * sc, sc, sc); }); };
-  const sFace = c.x > s.x ? 1 : -1, cFace = -sFace;
-  const fighter = sFace > 0 ? S.fighter : flip(S.fighter);
-  const creRows = KIND[kc].face === cFace ? S[kc] : flip(S[kc]);
-  const csc = kc === 'dragon' ? 5 : 4, cw = 12 * csc;
-  if (s.ghost != null) big(fighter, s.ghost, GROUND - 48, '#5a5850', 4);
-  big(fighter, s.x, GROUND - 48, INK, 4);
-  if (b.slash > 0) big(sFace > 0 ? S.arc : flip(S.arc), s.x + (sFace > 0 ? 44 : -32), GROUND - 44, INK, 3);
-  big(creRows, c.x, GROUND - 12 * csc, INK, csc);
-  if (c.tele > 0 && Math.floor(c.tele * 10) % 2 === 0) big(cFace < 0 ? S.arcDot : flip(S.arcDot), c.x + (cFace < 0 ? -30 : cw - 6), GROUND - 44, '#ffd23f', 3);
-  b.shots.forEach(sh => {
-    const f = sh.t / sh.T, x = sh.x0 + (sh.x1 - sh.x0) * f, y = GROUND - 30 - Math.sin(f * Math.PI) * (sh.kind === 'knife' ? 30 : 70);
-    rect(sh.x1 - 6, GROUND - 2, 12, 2, '#ffd23f');  // where it will land
-    if (sh.kind === 'knife') big(S.knife, x - 12, y, INK, 2);
-    if (sh.kind === 'rock') big(S.rock, x - 6, y, INK, 3);
-    if (sh.kind === 'fire') { big(S.fireO, x - 12, y - 9, '#ff8a3d', 3); big(S.fireI, x - 12, y - 9, '#ffd23f', 3); }
-  });
+  for (let x = 6; x < 236; x += 6) rect(x, FLOOR, 3, 3, '#3a3934');
+  const soon = b.beats.length && b.beats[0].t < 0.45;
+  const sp = b.poseT > 0 ? b.pose : null;
+  big(sp === 'block' ? S.block : sp === 'strike' ? S.strike : S.fighter, sp === 'dodge' ? 4 : sp === 'strike' ? 36 : 20, FLOOR - 72, INK, 6);
+  const crows = kc === 'wolf' && soon ? flip(S.wolfWind) : creFacingLeft(kc);
+  big(crows, soon && kc !== 'wolf' ? 156 : 146, FLOOR - 72, c.hurt > 0 ? DIMC : INK, 6);
+  if (soon) text("!", 200, 84, '#ffd23f', 4);
+  if (b.sparks > 0) { cx.fillStyle = '#ffd23f'; [[106, 126], [112, 150], [100, 142]].forEach(([x, y]) => drawSpark(x, y, 1)); }
+  if (b.flash) ctext(b.flash.text, 40, b.flash.col, 3);
+  // The beat track: attacks slide left toward the line; press as one reaches it.
+  rect(20, 206, 2, 24, INK); rect(6, 217, 228, 1, '#3a3934');
+  if (b.ok > 0) { rect(15, 203, 12, 2, GOOD); rect(15, 231, 12, 2, GOOD); }
+  b.beats.forEach(x => { const px = 21 + Math.max(-WINDOW, x.t) / TRAVEL * 200; x.big ? rect(px - 4, 209, 8, 17, '#ffd23f') : rect(px - 3, 213, 6, 9, '#ffd23f'); });
+}
+
+// ---------- Grid skirmish ----------
+// On the lair's own map. The creatures move, then mark the plot they'll strike (yellow).
+// Each soldier gets one action: step, hit, or shove a creature. Shoving into a mountain,
+// river, the edge or another figure hurts. Then the creatures strike their marked plots.
+const gStats = {
+  youHp: () => 3 + G.age, youAtk: xp => 2 + Math.floor(G.age / 2) + (xp >= 5 ? 1 : 0),
+  hp: (c, str) => 2 + Math.floor(str * KIND[c].mul / 10), atk: (c, str) => 1 + Math.floor(str * KIND[c].mul / 20),
+  denHp: str => 2 + Math.floor(str / 6), count: (c, str) => c === 'dragon' ? 1 : Math.min(4, 1 + Math.floor(str / 12))};
+const gx = k => k % N, gy = k => (k / N) | 0, gdist = (a, b) => Math.abs(gx(a) - gx(b)) + Math.abs(gy(a) - gy(b));
+function startGrid(tgt, squad) {
+  const m = tgt.m, w = G.wild[m], terr = G.world[m].t.slice();
+  terr[w.lair] = GRASS;
+  const units = [{side: 'den', k: w.lair, hp: gStats.denHp(tgt.str), max: gStats.denHp(tgt.str)}];
+  const free = k => (terr[k] === GRASS || terr[k] === FOREST || terr[k] === HILLS) && !units.some(u => u.k === k);
+  const byDen = [...Array(CELLS).keys()].sort((a, b) => gdist(a, w.lair) - gdist(b, w.lair));
+  for (let i = 0; i < gStats.count(tgt.c, tgt.str); i++) { const k = byDen.find(free); if (k != null) units.push({side: 'them', k, hp: gStats.hp(tgt.c, tgt.str), max: gStats.hp(tgt.c, tgt.str), intent: null}); }
+  squad.forEach(xp => { const k = [...byDen].reverse().find(free); if (k != null) units.push({side: 'you', k, xp, hp: gStats.youHp(), max: gStats.youHp(), acted: false}); });
+  BT = {mode: 'grid', tgt, squad, units, terr, phase: 'them', timer: 0.9, sel: null, cur: units.find(u => u.side === 'you').k, gmenu: null, flash: null, hits: [], over: null};
+  gridPlan();
+}
+const gUnit = k => BT.units.find(u => u.k === k);
+const gWalk = k => { const t = BT.terr[k]; return t !== MOUNTAIN && t !== RIVER; };
+function gridPlan() {
+  const b = BT, yous = b.units.filter(u => u.side === 'you');
+  for (const u of b.units.filter(u => u.side === 'them')) {
+    const adjYou = () => yous.filter(y => gdist(y.k, u.k) === 1);
+    if (!adjYou().length && yous.length) {
+      const goal = yous.reduce((a, y) => gdist(y.k, u.k) < gdist(a.k, u.k) ? y : a);
+      const step = near(u.k).filter(k => gWalk(k) && !gUnit(k)).sort((a, c) => gdist(a, goal.k) - gdist(c, goal.k))[0];
+      if (step != null && gdist(step, goal.k) < gdist(u.k, goal.k)) u.k = step;
+    }
+    const tgt = adjYou().sort((a, c) => a.hp - c.hp)[0];
+    u.intent = tgt ? tgt.k : null;
+  }
+  yous.forEach(y => y.acted = false);
+  b.phase = 'them'; b.timer = 0.9; b.sel = null;
+}
+function gridUpdate(dt) {
+  const b = BT;
+  if (b.flash) { b.flash.t -= dt; if (b.flash.t <= 0) b.flash = null; }
+  if (b.phase === 'them' || b.phase === 'strike') { b.timer -= dt; if (b.timer <= 0) { if (b.phase === 'strike') { b.hits = []; gridPlan(); } else b.phase = 'you'; } }
+}
+function gridStrike() {
+  const b = BT;
+  b.hits = [];
+  for (const u of b.units.filter(u => u.side === 'them' && u.intent != null)) {
+    const y = gUnit(u.intent);
+    b.hits.push(u.intent);
+    if (y && y.side === 'you') { y.hp -= gStats.atk(b.tgt.c, b.tgt.str); if (y.hp <= 0) b.units.splice(b.units.indexOf(y), 1); }
+  }
+  if (!b.units.some(u => u.side === 'you')) return endBattle('lose');
+  b.phase = 'strike'; b.timer = 0.7;
+}
+function gridCheckWin() { if (!BT.units.some(u => u.side !== 'you')) endBattle('win'); }
+function gridDamage(u, d) { u.hp -= d; if (u.hp <= 0) BT.units.splice(BT.units.indexOf(u), 1); }
+function gridDone(y) {
+  y.acted = true; BT.sel = null; BT.gmenu = null;
+  gridCheckWin();
+  if (!BT.over && BT.units.filter(u => u.side === 'you').every(u => u.acted)) gridStrike();
+}
+// Picking a plot: select a soldier, step to a dot, or pick a creature to hit or shove.
+function gridPick(k) {
+  const b = BT;
+  if (b.phase !== 'you') return;
+  b.cur = k;
+  const u = gUnit(k), y = b.sel != null ? gUnit(b.sel) : null;
+  if (u && u.side === 'you') { if (!u.acted) b.sel = k; else b.flash = {text: "ALREADY MOVED", col: DIMC, t: 0.6}; return; }
+  if (!y) { b.gmenu = {i: 0, items: [{label: "END TURN", go: () => { b.units.filter(v => v.side === 'you').forEach(v => v.acted = true); gridStrike(); }}, {label: "RETREAT", go: () => endBattle('retreat')}, {label: "CANCEL"}]}; return; }
+  if (gdist(k, y.k) !== 1) { b.sel = null; return; }
+  if (!u) { if (gWalk(k)) { y.k = k; gridDone(y); } return; }
+  const atk = gStats.youAtk(y.xp), items = [{label: "HIT -" + atk, go: () => { gridDamage(u, atk); b.flash = {text: "HIT -" + atk, col: GOOD, t: 0.6}; gridDone(y); }}];
+  if (u.side === 'them') items.push({label: "SHOVE", go: () => { gridShove(y, u); gridDone(y); }});
+  items.push({label: "CANCEL"});
+  b.gmenu = {i: 0, items};
+}
+function gridShove(y, u) {
+  const dx = gx(u.k) - gx(y.k), dy = gy(u.k) - gy(y.k), nx = gx(u.k) + dx, ny = gy(u.k) + dy, to = ny * N + nx;
+  const blocked = nx < 0 || nx >= N || ny < 0 || ny >= N || !gWalk(to) || gUnit(to);
+  if (blocked) { const o = nx >= 0 && nx < N && ny >= 0 && ny < N ? gUnit(to) : null; gridDamage(u, 2); if (o && o !== u) gridDamage(o, 1); BT.flash = {text: "SHOVED! -2", col: GOOD, t: 0.7}; }
+  else { u.k = to; u.intent = null; BT.flash = {text: "SHOVED", col: GOOD, t: 0.6}; }
+}
+function gridMenuConfirm() { const it = BT.gmenu.items[BT.gmenu.i]; BT.gmenu = null; if (it.go) it.go(); }
+function drawGrid() {
+  const b = BT, kc = b.tgt.c, ph = b.phase;
+  const left = b.units.filter(u => u.side === 'you' && !u.acted).length;
+  if (b.flash) text(b.flash.text, 12, 3, b.flash.col);
+  else text(ph === 'you' ? "YOUR MOVE  " + left + " LEFT" : ph === 'strike' ? "THEY STRIKE" : "THEIR MOVES", 12, 3, ph === 'you' ? INK : '#ffd23f');
+  for (let x = 4; x < 76; x += 2) rect(x * PX, 7 * PX, PX, PX, INK);
+  const sel = b.sel != null ? gUnit(b.sel) : null;
+  for (let k = 0; k < CELLS; k++) {
+    const ox = GX + (k % N) * PITCH, oy = GY + ((k / N) | 0) * PITCH, X = ox * PX, Y = oy * PX, u = gUnit(k);
+    if (!u) { cx.fillStyle = '#5a5850'; blit(S[TSPR[b.terr[k]]], ox, oy); }
+    else {
+      const rows = u.side === 'you' ? S.fighter : u.side === 'den' ? S[CREATURES[kc].lairSpr] : creFacingLeft(kc);
+      cx.fillStyle = u.side === 'you' && u.acted ? DIMC : INK; blit(rows, ox, oy);
+      for (let j = 0; j < u.max; j++) rect(X + 2 + j * 5, Y + 38, 4, 3, j < u.hp ? (u.side === 'you' ? GOOD : '#ffd23f') : '#3a3934');
+    }
+    if (sel && !u && gdist(k, sel.k) === 1 && gWalk(k) && ph === 'you') rect(X + 15, Y + 15, 6, 6, INK);
+    if (b.hits.includes(k) && Math.floor(performance.now() / 120) % 2) { cx.fillStyle = '#ffd23f'; SPARKS[0].forEach(([x, y, bg]) => drawSpark(X + x, Y + y, bg)); }
+  }
+  // The creatures' marked plots, and who marked them.
+  if (ph !== 'strike') for (const u of b.units.filter(u => u.side === 'them' && u.intent != null)) {
+    const X = (GX + gx(u.intent) * PITCH) * PX, Y = (GY + gy(u.intent) * PITCH) * PX;
+    [[0, 0], [31, 0], [0, 31], [31, 31]].forEach(([dx, dy]) => { rect(X + dx, Y + dy, 5, 2, '#ffd23f'); rect(X + dx + (dx ? 3 : 0), Y + dy, 2, 5, '#ffd23f'); });
+    const UX = (GX + gx(u.k) * PITCH) * PX, UY = (GY + gy(u.k) * PITCH) * PX;
+    rect(UX + 16, UY - 4, 4, 3, '#ffd23f');
+  }
+  const cx0 = (GX + gx(b.cur) * PITCH), cy0 = (GY + gy(b.cur) * PITCH);
+  cx.fillStyle = '#ffd23f'; blit(S.bracket, cx0, cy0);
+  if (sel) rect((GX + gx(sel.k) * PITCH) * PX, (GY + gy(sel.k) * PITCH) * PX + 42, 36, 2, '#ffd23f');
+  if (b.gmenu) {
+    const n = b.gmenu.items.length, H = 36 + n * 24, top = Math.round((240 - H) / 2);
+    rect(8, top, 224, H, BG); cx.strokeStyle = INK; cx.lineWidth = 1; cx.strokeRect(8.5, top + .5, 223, H - 1); cx.strokeRect(10.5, top + 2.5, 219, H - 5);
+    text(gUnit(b.cur) ? (gUnit(b.cur).side === 'den' ? CREATURES[kc].lair : KIND[kc].one) : "TURN", 18, top + 8, INK);
+    b.gmenu.items.forEach((it, i) => { const y = top + 28 + i * 24, on = i === b.gmenu.i; rect(12, y, 216, 22, on ? INK : BG); text(it.label, 18, y + 3, on ? BG : INK); });
+  }
+}
+// Buttons and taps during a battle.
+function battlePress(btn) {
+  const b = BT;
+  if (b.over) { if (btn === 'M') BT = null; return; }
+  if (b.mode === 'duel') { duelAct(btn === 'L' ? 'dodge' : btn === 'R' ? 'attack' : 'smart'); return; }
+  if (b.gmenu) { const n = b.gmenu.items.length; if (btn === 'L') b.gmenu.i = (b.gmenu.i + n - 1) % n; if (btn === 'R') b.gmenu.i = (b.gmenu.i + 1) % n; if (btn === 'M') gridMenuConfirm(); return; }
+  if (btn === 'L') b.cur = (b.cur + CELLS - 1) % CELLS;
+  if (btn === 'R') b.cur = (b.cur + 1) % CELLS;
+  if (btn === 'M') gridPick(b.cur);
+}
+function battleTap(x, y) {
+  const b = BT;
+  if (b.over) { BT = null; return; }
+  if (b.mode === 'duel') { duelAct('smart'); return; }
+  if (b.gmenu) {
+    const n = b.gmenu.items.length, top = Math.round((240 - (36 + n * 24)) / 2) + 28;
+    if (x >= 12 && x < 228 && y >= top && y < top + n * 24) { b.gmenu.i = ((y - top) / 24) | 0; gridMenuConfirm(); } else b.gmenu = null;
+    return;
+  }
+  if (y < GY * PX) return;
+  const col = Math.min(N - 1, (Math.max(0, x - GX * PX) / (PITCH * PX)) | 0), row = Math.min(N - 1, ((y - GY * PX) / (PITCH * PX)) | 0);
+  gridPick(row * N + col);
 }
 
 // ---------- Raid animation ----------
@@ -1069,6 +1209,8 @@ cv.addEventListener('pointerdown', e => {
   try { cv.setPointerCapture(e.pointerId); } catch (_) {}
   const p = pos(e);
   if (wake()) { ptr = {swallow: true}; return draw(); }
+  // In a duel, timing matters: act the moment the finger lands.
+  if (BT && BT.mode === 'duel' && !BT.over) { duelAct('smart'); ptr = {swallow: true}; return draw(); }
   ptr = {sx: p.x, sy: p.y, ly: p.y, moved: false, swiped: false, long: null};
   // Press and hold the top row: the world view.
   if (!cr.open && p.y < GY * PX) ptr.long = setTimeout(() => { if (ptr && !ptr.moved) { ptr.longDone = true; if (BT && !BT.over) endBattle('retreat'); else if (!BT) openWorld(false); draw(); } }, 500);
@@ -1102,12 +1244,16 @@ cv.addEventListener('pointercancel', () => { if (ptr && ptr.long) clearTimeout(p
 for (const b of ['L','R']) document.getElementById('b' + b).addEventListener('click', () => press(b));
 // M: a short press is a press; holding it opens the world view, and letting go jumps to the picked map.
 let mTimer = null, mHeld = false;
+let mActed = false;
 const mDown = () => {
   if (mTimer || mHeld) return;
+  // In a duel, M acts at once (holding it still retreats).
+  mActed = !!(BT && BT.mode === 'duel' && !BT.over);
+  if (mActed) { if (!wake()) battlePress('M'); draw(); }
   mTimer = setTimeout(() => { mTimer = null; mHeld = true; if (!wake()) { if (BT && !BT.over) endBattle('retreat'); else if (!BT) openWorld(true); } draw(); }, 450);
 };
 const mUp = () => {
-  if (mTimer) { clearTimeout(mTimer); mTimer = null; press('M'); }
+  if (mTimer) { clearTimeout(mTimer); mTimer = null; if (!mActed) press('M'); }
   else if (mHeld) { mHeld = false; if (world && world.hold) closeWorld(true); }
 };
 const bM = document.getElementById('bM');
@@ -1230,7 +1376,7 @@ tune.addEventListener('input', e => { const k = e.target.id.slice(2); const v = 
 document.getElementById('defaults').addEventListener('click', () => { T = Object.assign({}, DEF); for (const k in DEF) document.getElementById('t-' + k).value = T[k]; mark(); save(); renderStats(); });
 document.getElementById('copy').addEventListener('click', async () => {
   const changed = Object.keys(DEF).filter(k => T[k] !== DEF[k]);
-  const lines = ["Empyr sim settings (simulator 0.11.0)", changed.length ? "Changed:" : "No changes from the firmware.", ...changed.map(k => `  ${FW[k]}: ${DEF[k]} -> ${T[k]}`)];
+  const lines = ["Empyr sim settings (simulator 0.12.0)", changed.length ? "Changed:" : "No changes from the firmware.", ...changed.map(k => `  ${FW[k]}: ${DEF[k]} -> ${T[k]}`)];
   const s = lines.join('\n'), out = document.getElementById('out'), btn = document.getElementById('copy');
   out.value = s; out.hidden = false;
   try { await navigator.clipboard.writeText(s); btn.textContent = 'Copied'; } catch (e) { out.select(); btn.textContent = 'Select and copy below'; }
