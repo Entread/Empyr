@@ -43,7 +43,7 @@ button,input{font:inherit;color:inherit}
 .btns button:active,.btns button.on{transform:translateY(2px);box-shadow:0 1px 0 #aaa597}
 .hint{margin:0;color:var(--mute);font-size:13px;text-align:center}
 </style>
-<header class="top"><h1>Empyr simulator</h1><p>Simulator <span id="ver">0.14.1</span> · the board runs 0.9.1</p></header>
+<header class="top"><h1>Empyr simulator</h1><p>Simulator <span id="ver">0.15.0</span> · the board runs 0.9.1</p></header>
 <main class="wrap">
 <section>
 <div class="dev">
@@ -290,6 +290,19 @@ const creHp = (c, str, tier = SOLDIER) => Math.max(1, Math.round(FOE[c].hp * TIE
 const creHit = (c, str, isBig, tier = SOLDIER) => Math.max(1, Math.round((isBig ? FOE[c].big : FOE[c].hit) * TIER[tier].hit));
 // Grunts only use small hits; bosses use their signature move in place of the big hit.
 const fPat = (c, tier) => tier === GRUNT ? FOE[c].pat.filter(p => p[0] === 's') : tier === BOSS ? FOE[c].pat.map(p => p[0] === 'b' ? ['g', SIG[c].name] : p) : FOE[c].pat;
+// One creature per encounter. Its tier is rolled from the age (main driver) and how far the
+// lair has grown (shifts up to 20% from grunts to the higher tiers). Roaming creatures are
+// never soldiers: that share stays with the grunts. Lairs are always the boss.
+const TIER_ODDS = [[80, 20, 0], [60, 30, 10], [40, 35, 25], [20, 40, 40]];
+function rollTier(str, kind) {
+  let [g, so, e] = TIER_ODDS[Math.min(3, G.age)];
+  const grow = Math.max(0, Math.min(1, (str - T.lairStart) / Math.max(1, T.lairMax - T.lairStart))), shift = Math.min(g, 20 * grow);
+  g -= shift; so += shift / 2; e += shift / 2;
+  if (kind === 'roam') { g += so; so = 0; }
+  const r = Math.random() * (g + so + e);
+  return r < g ? GRUNT : r < g + so ? SOLDIER : ELITE;
+}
+const mobTier = (w, k) => { w.mt = w.mt || {}; if (w.mt[k] == null) w.mt[k] = rollTier(w.str, 'roam'); return w.mt[k]; };
 const mkFoe = (c, str, tier) => { const hp = creHp(c, str, tier); return {hp, max: hp, tier, name: FNAME[c][tier]}; };
 // Moves come from buildings. Each extra building of that type: +20%, up to 3 levels.
 const bCount = k => G.plots.filter(p => p.b === k && p.built).length;
@@ -337,9 +350,9 @@ function startRaid(m) {
   G.plots.forEach((p, k) => { if (p.built && p.b !== TOWN && !p.broken && (fx === "eat" || fx === "trample" ? p.b === FARM : true)) targets.push(k); });
   if (!targets.length) return;
   const k = targets[Math.floor(Math.random() * targets.length)];
-  G.raid = {m, c: w.c, plot: k, left: Math.round(T.raidTicks), lost: 0};
+  G.raid = {m, c: w.c, plot: k, left: Math.round(T.raidTicks), lost: 0, tier: rollTier(w.str, 'raid')};
   addEvent(EV.RAID, G.plots[k].b, m);
-  if (quiet && G.soldiers.length) { autoBattle({type: "raid", m, c: w.c, str: w.str}); if (!G.raid) return; }
+  if (quiet && G.soldiers.length) { autoBattle({type: "raid", m, c: w.c, str: w.str, tier: G.raid.tier}); if (!G.raid) return; }
   if ((fx === "trample" || fx === "smash") && !G.plots[k].broken) { G.plots[k].broken = true; G.plots[k].fix = 0; addEvent(EV.BROKEN, G.plots[k].b); }
 }
 function raidTick() {
@@ -556,13 +569,13 @@ function openMenuOrInfo() {
   if (G.view !== HOME) {
     const w = G.wild[G.view];
     if (w && w.active && !w.cleared && sel === w.lair) return battleMenu({type: 'lair', m: G.view, c: w.c, str: w.str}, CREATURES[w.c].lair);
-    if (w && w.active && !w.cleared && w.mobs.includes(sel)) return battleMenu({type: 'mob', m: G.view, c: w.c, str: w.str, k: sel}, FNAME[w.c][w.str >= 20 ? SOLDIER : GRUNT]);
+    if (w && w.active && !w.cleared && w.mobs.includes(sel)) { const tier = mobTier(w, sel); return battleMenu({type: 'mob', m: G.view, c: w.c, str: w.str, k: sel, tier}, FNAME[w.c][tier]); }
     if (w && w.cleared) return say("CLEARED. SETTLING SOON", 1800);
 
     return say("WILDS: NOT YOURS", 1800, BAD);
   }
   const p = G.plots[sel];
-  if (G.raid && sel === G.raid.plot) return battleMenu({type: 'raid', m: G.raid.m, c: G.raid.c, str: G.wild[G.raid.m].str}, CREATURES[G.raid.c].name);
+  if (G.raid && sel === G.raid.plot) { if (G.raid.tier == null) G.raid.tier = rollTier(G.wild[G.raid.m].str, 'raid'); return battleMenu({type: 'raid', m: G.raid.m, c: G.raid.c, str: G.wild[G.raid.m].str, tier: G.raid.tier}, FNAME[G.raid.c][G.raid.tier]); }
   if (p.b === BARRACKS && p.built) {
     say("SOLDIERS " + G.soldiers.length + "/" + soldierRoom(), 2500);
     menu = {title: "BARRACKS     FOOD", i: 0, items: [{label: "TRAIN", cost: Math.round(T.trainFood), go: () => train(sel)}, {label: "SELL", cost: "+" + sellValue(p.b), go: () => sell(sel)}, {label: "CANCEL"}]};
@@ -899,7 +912,7 @@ function endBattle(how) {
     loot.f = Math.round(loot.f * (0.5 + Math.random()) * x2); loot.m = Math.round(loot.m * (0.5 + Math.random()) * x2);
     G.food += h(loot.f); G.mat += h(loot.m); G.know += h(loot.k);
     if (t.type === 'raid') { G.raid = null; addEvent(EV.WON, t.m, 0); L.push([name + " DRIVEN OFF", INK]); }
-    if (t.type === 'mob') { const w = G.wild[t.m], i = w.mobs.indexOf(t.k); if (i >= 0) w.mobs.splice(i, 1); addEvent(EV.WON, t.m, 1); L.push(["THE " + KIND[t.c].one + " IS SLAIN", INK]); }
+    if (t.type === 'mob') { const w = G.wild[t.m], i = w.mobs.indexOf(t.k); if (i >= 0) w.mobs.splice(i, 1); if (w.mt) delete w.mt[t.k]; addEvent(EV.WON, t.m, 1); L.push(["THE " + KIND[t.c].one + " IS SLAIN", INK]); }
     if (t.type === 'lair') { const w = G.wild[t.m]; w.cleared = true; w.mobs = []; if (G.raid && G.raid.m === t.m) G.raid = null; addEvent(EV.CLEARED, t.m); L.push(["LAIR CLEARED", INK]); }
     if (fallen) L.push([fallen + (fallen === 1 ? " SOLDIER FELL" : " SOLDIERS FELL"), DIMC]);
     L.push(["+1 EXPERIENCE", GOOD]);
@@ -978,11 +991,8 @@ const ROW0 = 112, ROWH = 18;
 function mkFight(o) {
   return Object.assign({cd: {}, pi: 0, stun: 0, bleed: 0, bleedDmg: 0, coin: false, reveal: false, phase: 'pick', mi: 0, show: null, turnNo: 1, turns: null}, o);
 }
-// Who you face: a raid is 1-2 grunts and then its leader; a roaming creature is one figure.
-function foeQueue(tgt) {
-  if (tgt.type === 'raid') { const q = tgt.str >= 20 ? [GRUNT, GRUNT] : [GRUNT]; q.push(tgt.str >= 30 ? ELITE : SOLDIER); return q; }
-  return [tgt.str >= 20 ? SOLDIER : GRUNT];
-}
+// Who you face: always a single creature.
+function foeQueue(tgt) { return [tgt.tier != null ? tgt.tier : rollTier(tgt.str, tgt.type === 'mob' ? 'roam' : 'raid')]; }
 function startTurnFight(tgt, squad) {
   const q = foeQueue(tgt);
   BT = {mode: 'turn', tgt, squad, fallen: 0, over: null, queue: q, qi: 0, kills: []};
@@ -1176,12 +1186,7 @@ function startGrid(tgt, squad) {
   const units = [{side: 'them', boss: true, tier: BOSS, k: w.lair, str: base, hp: bhp, max: bhp, pi: 0, intent: null}];
   const free = k => (terr[k] === GRASS || terr[k] === FOREST || terr[k] === HILLS) && !units.some(u => u.k === k);
   const byDen = [...Array(CELLS).keys()].sort((a, b) => gdist(a, w.lair) - gdist(b, w.lair));
-  // The boss guards the den. Stronger lairs: more creatures on the map, and tougher tiers.
-  const roam = tgt.c === 'dragon' ? [] : base < 20 ? [GRUNT, GRUNT] : base < 30 ? [GRUNT, GRUNT, SOLDIER] : base < 40 ? [GRUNT, SOLDIER, SOLDIER, ELITE] : [SOLDIER, SOLDIER, ELITE, ELITE];
-  for (const tier of roam) {
-    const k = byDen.find(free), hp = creHp(tgt.c, base, tier);
-    if (k != null) units.push({side: 'them', tier, k, str: base, hp, max: hp, pi: 0, intent: null});
-  }
+  // The boss guards the den alone.
   squad.forEach(xp => { const k = [...byDen].reverse().find(free); if (k != null) units.push({side: 'you', k, xp, hp: solMax(), max: solMax(), acted: false}); });
   BT = {mode: 'grid', tgt, squad, units, terr, kills: [], phase: 'them', timer: 0.9, sel: null, cur: units.find(u => u.side === 'you').k, gmenu: null, flash: null, hits: [], over: null};
   gridPlan();
@@ -1590,7 +1595,7 @@ tune.addEventListener('input', e => { const k = e.target.id.slice(2); const v = 
 document.getElementById('defaults').addEventListener('click', () => { T = Object.assign({}, DEF); for (const k in DEF) document.getElementById('t-' + k).value = T[k]; mark(); save(); renderStats(); });
 document.getElementById('copy').addEventListener('click', async () => {
   const changed = Object.keys(DEF).filter(k => T[k] !== DEF[k]);
-  const lines = ["Empyr sim settings (simulator 0.14.1)", changed.length ? "Changed:" : "No changes from the firmware.", ...changed.map(k => `  ${FW[k]}: ${DEF[k]} -> ${T[k]}`)];
+  const lines = ["Empyr sim settings (simulator 0.15.0)", changed.length ? "Changed:" : "No changes from the firmware.", ...changed.map(k => `  ${FW[k]}: ${DEF[k]} -> ${T[k]}`)];
   const s = lines.join('\n'), out = document.getElementById('out'), btn = document.getElementById('copy');
   out.value = s; out.hidden = false;
   try { await navigator.clipboard.writeText(s); btn.textContent = 'Copied'; } catch (e) { out.select(); btn.textContent = 'Select and copy below'; }
