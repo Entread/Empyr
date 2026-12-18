@@ -43,7 +43,7 @@ button,input{font:inherit;color:inherit}
 .btns button:active,.btns button.on{transform:translateY(2px);box-shadow:0 1px 0 #aaa597}
 .hint{margin:0;color:var(--mute);font-size:13px;text-align:center}
 </style>
-<header class="top"><h1>Empyr simulator</h1><p>Simulator <span id="ver">0.14.0</span> · the board runs 0.9.1</p></header>
+<header class="top"><h1>Empyr simulator</h1><p>Simulator <span id="ver">0.14.1</span> · the board runs 0.9.1</p></header>
 <main class="wrap">
 <section>
 <div class="dev">
@@ -261,7 +261,7 @@ const KIND = {
 const AGE_POWER = [1, 1.5, 2.5, 4];
 const solMax = () => Math.round(20 * AGE_POWER[G.age]);
 const slashDmg = xp => 3 * AGE_POWER[G.age] * (1 + 0.1 * xp);
-// Creatures at strength 10 (scaled by strength / 10). s = hit, w = wind-up (crouch or glow),
+// Creature numbers at the soldier tier. s = hit, w = wind-up (crouch or glow),
 // b = big hit, r = rest. The pattern repeats, so it can be learned.
 const FOE = {
   wolf:   {hp: 20, hit: 3, big: 6,  pat: [['s', 'BITE'], ['s', 'BITE'], ['w', 'CROUCH'], ['b', 'LUNGE']]},
@@ -284,8 +284,10 @@ const FNAME = {
 // Bosses swap their big hit for a signature move.
 const SIG = {wolf: {name: 'SAVAGE BITE', fx: 'bleed'}, boar: {name: 'STAMPEDE', fx: 'twice'}, beast: {name: 'DRAG UNDER', fx: 'slow'},
   bandit: {name: 'SMOKE BOMB', fx: 'miss'}, troll: {name: 'QUAKE', fx: 'pierce'}, dragon: {name: 'FIRESTORM', fx: 'burn'}};
-const creHp = (c, str, tier = SOLDIER) => Math.max(1, Math.round(FOE[c].hp * str / 10 * TIER[tier].hp));
-const creHit = (c, str, isBig, tier = SOLDIER) => Math.max(1, Math.round((isBig ? FOE[c].big : FOE[c].hit) * str / 10 * TIER[tier].hit));
+// A creature's numbers never change: they depend only on what it is and its tier. Lair strength
+// decides how many creatures you meet and which tiers, never how tough each one is.
+const creHp = (c, str, tier = SOLDIER) => Math.max(1, Math.round(FOE[c].hp * TIER[tier].hp));
+const creHit = (c, str, isBig, tier = SOLDIER) => Math.max(1, Math.round((isBig ? FOE[c].big : FOE[c].hit) * TIER[tier].hit));
 // Grunts only use small hits; bosses use their signature move in place of the big hit.
 const fPat = (c, tier) => tier === GRUNT ? FOE[c].pat.filter(p => p[0] === 's') : tier === BOSS ? FOE[c].pat.map(p => p[0] === 'b' ? ['g', SIG[c].name] : p) : FOE[c].pat;
 const mkFoe = (c, str, tier) => { const hp = creHp(c, str, tier); return {hp, max: hp, tier, name: FNAME[c][tier]}; };
@@ -553,7 +555,7 @@ const canBuild = (k, t) => G.age < AGE_UNLOCK[k] ? false : k === FARM ? t === GR
 function openMenuOrInfo() {
   if (G.view !== HOME) {
     const w = G.wild[G.view];
-    if (w && w.active && !w.cleared && sel === w.lair) return battleMenu({type: 'lair', m: G.view, c: w.c, str: Math.round(w.str * 1.5)}, CREATURES[w.c].lair);
+    if (w && w.active && !w.cleared && sel === w.lair) return battleMenu({type: 'lair', m: G.view, c: w.c, str: w.str}, CREATURES[w.c].lair);
     if (w && w.active && !w.cleared && w.mobs.includes(sel)) return battleMenu({type: 'mob', m: G.view, c: w.c, str: w.str, k: sel}, FNAME[w.c][w.str >= 20 ? SOLDIER : GRUNT]);
     if (w && w.cleared) return say("CLEARED. SETTLING SOON", 1800);
 
@@ -978,7 +980,7 @@ function mkFight(o) {
 }
 // Who you face: a raid is 1-2 grunts and then its leader; a roaming creature is one figure.
 function foeQueue(tgt) {
-  if (tgt.type === 'raid') { const q = [GRUNT]; if (Math.random() < 0.5) q.push(GRUNT); q.push(tgt.str >= 20 ? ELITE : SOLDIER); return q; }
+  if (tgt.type === 'raid') { const q = tgt.str >= 20 ? [GRUNT, GRUNT] : [GRUNT]; q.push(tgt.str >= 30 ? ELITE : SOLDIER); return q; }
   return [tgt.str >= 20 ? SOLDIER : GRUNT];
 }
 function startTurnFight(tgt, squad) {
@@ -1170,14 +1172,14 @@ const gx = k => k % N, gy = k => (k / N) | 0, gdist = (a, b) => Math.abs(gx(a) -
 function startGrid(tgt, squad) {
   const m = tgt.m, w = G.wild[m], terr = G.world[m].t.slice();
   terr[w.lair] = GRASS;
-  const base = Math.round(tgt.str / 1.5), bhp = creHp(tgt.c, base, BOSS);
+  const base = tgt.str, bhp = creHp(tgt.c, base, BOSS);
   const units = [{side: 'them', boss: true, tier: BOSS, k: w.lair, str: base, hp: bhp, max: bhp, pi: 0, intent: null}];
   const free = k => (terr[k] === GRASS || terr[k] === FOREST || terr[k] === HILLS) && !units.some(u => u.k === k);
   const byDen = [...Array(CELLS).keys()].sort((a, b) => gdist(a, w.lair) - gdist(b, w.lair));
-  // The boss guards the den; grunts (and soldiers, and an elite in strong lairs) roam the map.
-  const n = tgt.c === 'dragon' ? 0 : gStats.count(tgt.c, base * 1.5);
-  for (let i = 0; i < n; i++) {
-    const tier = base >= 30 && i === 0 ? ELITE : base >= 15 && i % 2 === 1 ? SOLDIER : GRUNT, k = byDen.find(free), hp = creHp(tgt.c, base, tier);
+  // The boss guards the den. Stronger lairs: more creatures on the map, and tougher tiers.
+  const roam = tgt.c === 'dragon' ? [] : base < 20 ? [GRUNT, GRUNT] : base < 30 ? [GRUNT, GRUNT, SOLDIER] : base < 40 ? [GRUNT, SOLDIER, SOLDIER, ELITE] : [SOLDIER, SOLDIER, ELITE, ELITE];
+  for (const tier of roam) {
+    const k = byDen.find(free), hp = creHp(tgt.c, base, tier);
     if (k != null) units.push({side: 'them', tier, k, str: base, hp, max: hp, pi: 0, intent: null});
   }
   squad.forEach(xp => { const k = [...byDen].reverse().find(free); if (k != null) units.push({side: 'you', k, xp, hp: solMax(), max: solMax(), acted: false}); });
@@ -1588,7 +1590,7 @@ tune.addEventListener('input', e => { const k = e.target.id.slice(2); const v = 
 document.getElementById('defaults').addEventListener('click', () => { T = Object.assign({}, DEF); for (const k in DEF) document.getElementById('t-' + k).value = T[k]; mark(); save(); renderStats(); });
 document.getElementById('copy').addEventListener('click', async () => {
   const changed = Object.keys(DEF).filter(k => T[k] !== DEF[k]);
-  const lines = ["Empyr sim settings (simulator 0.14.0)", changed.length ? "Changed:" : "No changes from the firmware.", ...changed.map(k => `  ${FW[k]}: ${DEF[k]} -> ${T[k]}`)];
+  const lines = ["Empyr sim settings (simulator 0.14.1)", changed.length ? "Changed:" : "No changes from the firmware.", ...changed.map(k => `  ${FW[k]}: ${DEF[k]} -> ${T[k]}`)];
   const s = lines.join('\n'), out = document.getElementById('out'), btn = document.getElementById('copy');
   out.value = s; out.hidden = false;
   try { await navigator.clipboard.writeText(s); btn.textContent = 'Copied'; } catch (e) { out.select(); btn.textContent = 'Select and copy below'; }
